@@ -31,6 +31,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 #include "../chipone/chipone-gpfs.h"
+#include "../gf3626-qsee/gf3626-qsee-gpfs.h"
 #include "gpfs_msg.h"
 #include "secure-storage.h"
 
@@ -140,6 +141,25 @@ static int chipone_request(void *buf, size_t size)
 	return 0;
 }
 
+static int gf3626_qsee_request(void *buf, size_t size)
+{
+	uint32_t cmd, moved;
+	struct stat st;
+	int dir = open(GF3626_QSEE_DB_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+
+	memcpy(&cmd, buf, sizeof(cmd));
+	if (dir >= 0 && (fstat(dir, &st) || st.st_uid || (st.st_mode & 077))) {
+		close(dir);
+		dir = -1;
+		errno = EACCES;
+	}
+	int error = gf3626_qsee_gp_serve(dir, buf, size, &moved);
+	fprintf(stderr, "gf3626-qsee database command=%u status=%d bytes=%u\n", cmd, error, moved);
+	if (dir >= 0)
+		close(dir);
+	return 0;
+}
+
 static void *listener_run(void *arg)
 {
 	struct listener *l = arg;
@@ -176,6 +196,8 @@ static void *listener_run(void *arg)
 			ret = secure_time(buf, l->size);
 		} else if (chipone_gp_request(buf)) {
 			ret = chipone_request(buf, l->size);
+		} else if (gf3626_qsee_gp_request(buf)) {
+			ret = gf3626_qsee_request(buf, l->size);
 		} else {
 			ret = secure_gpfs(&s->store, buf, l->size);
 		}
