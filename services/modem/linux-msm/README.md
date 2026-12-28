@@ -33,6 +33,22 @@ modem needs on the host, packaged for the phones by
 
 A phone without that device is served as upstream does.
 
+## rmtfs on Realme phones
+
+`rmtfs-realme-nv-backup.patch` applies after `rmtfs-oneplus-nv-backup.patch`
+and leaves OnePlus devices (`oem_stanvbk`/`oplusstanvbk` and
+`oneplus,project-info`) unchanged:
+
+- When `oppostanvbk` and `oppodycnvbk` exist (and `project-info` is absent),
+  `/oem/nvbk/static` opens `oppostanvbk`, `/oem/nvbk/dynamic` opens
+  `oppodycnvbk`, and `/oppo/oem_partion` opens `oppodycnvbk` from a read-only
+  RAM shadow regardless of `-r` (partition backing is never opened `O_RDWR`).
+- Read iovec requests for `/oppo/oem_partion` synthesize the expected
+  response buffer (`0x5a` 16-byte header, `oppodycnvbk@0x200` `0x13200` bytes,
+  `oppostanvbk@0x200` `0x13C00` bytes, 400-byte trailer with total body length
+  at `+0` and the first 4 raw bytes of `/sys/devices/soc0/serial_number` at
+  `+0x188`). Neither the serial nor derived values are logged.
+
 Neither unit starts at boot. dmail's `modem-setup` starts both when the
 device tree gives the modem rmtfs memory (`/dev/qcom_rmtfs_mem1`), then
 starts the modem. They are units of their own so they outlive dmail.
