@@ -816,3 +816,45 @@ last.
 | Flashlight | works | 2026-12-20, 7.3.7+, probe | PM8350C LED controller exposes `white:flash` (`leds-qcom-flash`) |
 | Pen | works | 2026-12-20, 7.3.7+, user | Novatek NT36532 pen input (`NVTCapacitivePen`) works with a stylus |
 | Keyboard cover | untested | 2026-12-20, 7.3.7+, probe | Nanosic WN8030 keyboard bridge enumerates Keyboard, Consumer, Mouse and Touch input devices; key and touchpad use has not been verified (no keyboard to test with) |
+
+## rmx2061: Realme 6 Pro (SM7125)
+
+| Feature | Status | Tested | Notes |
+| --- | --- | --- | --- |
+| Boot | untested | | Non-A/B 64 MiB `boot` (header v2 gzip + init_boot ramdisk + small erofs tail; `--dtb` omitted for Oplus ABL + `fdt-handoff`); root on `userdata`; always `fastboot flash boot` + `fastboot reboot` (never `fastboot boot`/`continue`) |
+| Display | untested | | JDI NT36672C, 1080x2400 at 90/60 Hz over DSI C-PHY |
+| Brightness | untested | | PM6150L WLED (2 strings) |
+| Wake from screen off | untested | | |
+| GPU | untested | | Adreno 618 (`a615_zap.mbn` from stock partitions) |
+| Touch | untested | | Novatek NT36672C in-cell SPI (`novatek,nt36xxx-spi`) |
+| Keys | untested | | Power, volume up (PM6150 resin), volume down (gpio117) |
+| Haptics | untested | | PM6150 LDO (`pm8xxx_vib_ffmemless`, hapticd `min_duration_ms = 15`) |
+| Storage | untested | | UFS; fscrypt/KeyMint configured with `keymint=qcom-qseecom`, `gatekeeper=qseecom`, `secure-storage=qseecom` (`keymint.conf` Android 11 / 2022-04) |
+| USB device | untested | | SSH over USB |
+| USB host | untested | | |
+| Video out (USB-C) | none | | |
+| Charging | untested | | |
+| Battery | untested | | TI BQ27421 fuel gauge |
+| Wi-Fi | untested | | WCN3990 (`ath10k`) |
+| Bluetooth | untested | | WCN3990 (`qca` firmware from stock `bluetooth` partition) |
+| Speakers | untested | | Mono TFA9874 on `TERT_MI2S_RX`, via `Realme-rmx2061` UCM2 (S16LE, 48 kHz, headroom 1024) |
+| Microphones | untested | | WCD9375 AMIC1 (`ADC0`) and AMIC3 (`ADC2`/`INP3`) via TX macro `TX_CODEC_DMA_TX_3` |
+| Headphone jack | untested | | 3.5 mm jack via WCD9375 (`Headphone Jack` / `Mic Jack`, `ADC2`/`INP2`) |
+| Mobile data | untested | | `dmail` IPA v4.2 (`qmap = "v4"`, `rx = 1`, `tx = 9`); `rmtfs` shadows `oppostanvbk`/`oppodycnvbk` read-only and synthesizes `/oppo/oem_partion` |
+| SMS | untested | | `dmail` |
+| Calls | untested | | `dmail` |
+| Call audio | untested | | `VoiceCall.conf` routes `VoiceMMode1` (`hw:0,2`) exclusively via `callaudio` (Earpiece, Speaker, Headphones, Mic, Headset) |
+| VoLTE | untested | | `dmail` IMS identity set to Android 11 `RMX2061` / `RKQ1.201112.002` |
+| GNSS | untested | | |
+| NFC | untested | | |
+| Camera | untested | | 6 sensors: S5KGW1 (64 MP main), S5K3M5 (13 MP tele), Hi-846 (8 MP rear UW), IMX471 (16 MP front), GC8054 (8 MP front UW), GC2375H (2 MP macro); `braun` sensor profiles and CCM calibration added |
+| Video decode | untested | | Venus (`venus.mbn` from stock partitions) |
+| Rotation | untested | | ADSP sensors via `hexagonrpcd@adsp` (`socinfo` IDP) |
+| Light and proximity | untested | | ADSP sensors via `hexagonrpcd@adsp` |
+| Compass and gyroscope | untested | | ADSP sensors via `hexagonrpcd@adsp` |
+| Fingerprint | not started | | Goodix GF3626 side capacitive (`Worker=gf3626-qsee` in `fingerprint/sensor.conf`; QSEECOM resident unit not yet wired in `tail-units`) |
+| Suspend | untested | | Sleep left off initially (no `systemd/sleep.conf.d/70-phone-sleep.conf`) |
+| Cooling | untested | | |
+| Denial | untested | | |
+| Native apps | untested | | |
+| Android apps | untested | | |
