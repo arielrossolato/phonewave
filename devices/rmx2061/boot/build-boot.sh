@@ -71,6 +71,57 @@ if [ -d "$V/firmware/tail" ]; then
 	(cd "$V/firmware/tail" && find . -type f ! -name SHA256SUMS -print0 | cpio -0 -pdm --quiet "$T/device/firmware")
 fi
 
+# The image carries no linux-firmware, so the tail holds the ath10k files
+# the WCN3990 asks for. firmware-5.bin is ath10k's 60-byte API-5 descriptor;
+# board-2.bin carries the phone's own calibration from the modem partition's
+# bdwlan.bin (or a bdwlan.b* variant) under the board id ath10k reports
+# (0xff), and board.bin keeps the API-1 fallback.
+FW=$T/device/firmware
+ATH=$FW/ath10k/WCN3990/hw1.0
+mkdir -p "$ATH"
+python3 - "$ATH/firmware-5.bin" <<'PY'
+import struct
+import sys
+
+data = b"QCA-ATH10K\0" + bytes([0x77]) + struct.pack(
+    "<12I", 1, 4, 0x5bbee4a4, 2, 3, 0x770c0040, 5, 4, 4, 6, 4, 3)
+assert len(data) == 60
+open(sys.argv[1], "wb").write(data)
+PY
+BDWLAN=$V/firmware/modem/bdwlan.bin
+if [ ! -f "$BDWLAN" ]; then
+	BDWLAN=
+	for f in "$V"/firmware/modem/bdwlan.b*; do
+		[ -f "$f" ] || continue
+		BDWLAN=$f
+		break
+	done
+	[ -n "$BDWLAN" ] ||
+		{ echo "missing $V/firmware/modem/bdwlan.bin or bdwlan.b*" >&2; exit 1; }
+fi
+python3 - "$BDWLAN" "$ATH/board-2.bin" <<'PY'
+import struct
+import sys
+
+src, out = sys.argv[1], sys.argv[2]
+data = open(src, "rb").read()
+
+
+def pad4(blob):
+    return blob + b"\0" * (-len(blob) % 4)
+
+
+def ie(kind, value):
+    return struct.pack("<II", kind, len(value)) + pad4(value)
+
+
+blob = pad4(b"QCA-ATH10K-BOARD\0")
+name = b"bus=snoc,qmi-board-id=ff"
+blob += ie(0, ie(0, name) + ie(1, data))
+open(out, "wb").write(blob)
+PY
+install -m644 "$BDWLAN" "$ATH/board.bin"
+
 "$ROOT/image/boot-tail" "$OUT" "$T/device" "$T/tail.erofs"
 
 mkdir -p "$V/boot"
