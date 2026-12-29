@@ -1,7 +1,8 @@
 [Unit]
 Description=One QSEECOM Gatekeeper PIN request (offsets layout)
-Requires=qseecom-secure-storage-rpmb.service
-After=qseecom-secure-storage-rpmb.service
+# Whichever QSEECOM secure-storage variant phone.conf enables (full or
+# RPMB-only), and Keymaster's auth-token setup where present, start first.
+After=qseecom-secure-storage.service qseecom-secure-storage-rpmb.service qcom-qseecom-keymint-setup.service
 
 [Service]
 Type=exec
@@ -17,6 +18,7 @@ LimitMEMLOCK=1M
 NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=strict
+ReadWritePaths=-/run/faillock
 # The enrolled PIN's secure ID and handle; removing it allows a new PIN.
 StateDirectory=qseecom-gatekeeper
 StateDirectoryMode=0700
