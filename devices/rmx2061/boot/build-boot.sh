@@ -6,8 +6,9 @@
 # at boot by tail/stock-firmware.conf so the image fits inside the 64 MiB
 # boot partition.
 #
-# --dtb is intentionally omitted so the stock template DTB is kept for Oplus
-# ABL matching and fdt-handoff.
+# Pass --dtb so Oplus ABL boots our mainline DTB directly (matching on
+# qcom,msm-id / oppo,dtsi_no = 19721) and fdt-handoff uses fdt_handoff_own_tree(),
+# avoiding stock0's overlapping hyp_region/removed_region carveouts.
 #
 # Flashing: ALWAYS `fastboot flash boot boot-NAME.img && fastboot reboot`.
 # NEVER use `fastboot boot` or `fastboot continue` on RMX2061.
@@ -122,6 +123,25 @@ open(out, "wb").write(blob)
 PY
 install -m644 "$BDWLAN" "$ATH/board.bin"
 
+# NT36672C JDI touchscreen firmware: strip the 0x50-byte Oplus "FwUp" header
+# from odm's FW_NT36672C_NF_JDI.img (payload is 0x22000 = 139264 bytes).
+# Placed at top-level firmware/ so stock-firmware's overlay over
+# qcom/sm7125/realme/rmx2061/ does not shadow it.
+TP_SRC=$V/firmware/odm/firmware/tp/19721/FW_NT36672C_NF_JDI.img
+if [ -f "$TP_SRC" ]; then
+	dd if="$TP_SRC" of="$FW/novatek_nt36672c_jdi_fw.bin" \
+		bs=1 skip=80 count=139264 status=none
+fi
+
+# Goodix GF3626 QSEE TA fallback: on phones whose odm partition was wiped
+# prior to DenialOS, keep goodixfp.{mdt,b*} in top-level firmware/goodixfp/
+# so gf3626-qsee-worker can load it without shadowing stock-firmware's
+# qcom/sm7125/realme/rmx2061/ overlay.
+if [ -f "$V/firmware/odm/vendor/firmware/goodixfp.mdt" ]; then
+	mkdir -p "$FW/goodixfp"
+	cp -a "$V/firmware/odm/vendor/firmware"/goodixfp.* "$FW/goodixfp/"
+fi
+
 "$ROOT/image/boot-tail" "$OUT" "$T/device" "$T/tail.erofs"
 
 mkdir -p "$V/boot"
@@ -130,9 +150,15 @@ cd "$V/boot"
 cmp -s "kernel-Image-$N" "$OUT/artifacts/Image" ||
 	{ echo "kernel-Image-$N differs from release $N" >&2; exit 1; }
 
-# Omit --dtb so the stock template DTB is preserved for Oplus ABL + fdt-handoff.
+# Pass the -@ loader DTB so Oplus ABL matches qcom,msm-id / oppo,dtsi_no=19721
+# and applies any dtbo overlay referencing <&soc>; fdt-handoff then switches
+# to the built-in sm7125-realme-rmx2061.dtb and prepends its /chosen/bootargs.
+LOADER_DTB=$OUT/artifacts/rmx2061-loader.dtb
+[ -e "$LOADER_DTB" ] || LOADER_DTB=$OUT/artifacts/rmx2061.dtb
 "$K/devices/boot/android-v2" "$TEMPLATE" "kernel-Image-$N" \
-	"$T/init_boot/ramdisk" "$T/boot.img" --tail "$T/tail.erofs"
+	"$T/init_boot/ramdisk" "$T/boot.img" \
+	--dtb "$LOADER_DTB" \
+	--tail "$T/tail.erofs"
 
 # Guard the 64 MiB boot partition limit (67108864 bytes).
 SIZE=$(stat -c %s "$T/boot.img")

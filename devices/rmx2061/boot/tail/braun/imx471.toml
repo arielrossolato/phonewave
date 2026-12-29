@@ -1,7 +1,6 @@
 # Realme 6 Pro front main camera (Sony IMX471, 16 MP).
 # Colour matrix from Project Luma reatoll-camera tuning (ct 6500, Rec.709 luminance preserved).
 role = "main"
-facing = "front"
 rotation = 270
 
 [[ccm]]

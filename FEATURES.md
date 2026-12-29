@@ -821,40 +821,40 @@ last.
 
 | Feature | Status | Tested | Notes |
 | --- | --- | --- | --- |
-| Boot | untested | | Non-A/B 64 MiB `boot` (header v2 gzip + init_boot ramdisk + small erofs tail; `--dtb` omitted for Oplus ABL + `fdt-handoff`); root on `userdata`; always `fastboot flash boot` + `fastboot reboot` (never `fastboot boot`/`continue`) |
-| Display | untested | | JDI NT36672C, 1080x2400 at 90/60 Hz over DSI C-PHY |
-| Brightness | untested | | PM6150L WLED (2 strings) |
-| Wake from screen off | untested | | |
-| GPU | untested | | Adreno 618 (`a615_zap.mbn` from stock partitions) |
-| Touch | untested | | Novatek NT36672C in-cell SPI (`novatek,nt36xxx-spi`) |
-| Keys | untested | | Power, volume up (PM6150 resin), volume down (gpio117) |
-| Haptics | untested | | PM6150 LDO (`pm8xxx_vib_ffmemless`, hapticd `min_duration_ms = 15`) |
-| Storage | untested | | UFS; fscrypt/KeyMint configured with `keymint=qcom-qseecom`, `gatekeeper=qseecom`, `secure-storage=qseecom` (`keymint.conf` Android 11 / 2022-04) |
-| USB device | untested | | SSH over USB |
+| Boot | works | 2026-12-29, devices-6-rmx2061, user | Non-A/B 64 MiB `boot` (header v2 gzip + init_boot ramdisk + `--dtb` `-@` loader DTB + compressed erofs tail); root on `userdata`; always `fastboot flash boot` + `fastboot reboot` (never `fastboot boot`/`continue`) |
+| Display | works | 2026-12-29, devices-6-rmx2061, user | JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY |
+| Brightness | works | 2026-12-29, devices-6-rmx2061, user | PM6150L WLED (2 strings) |
+| Wake from screen off | works | 2026-12-29, devices-6-rmx2061, user | Power key and fingerprint sensor |
+| GPU | works | 2026-12-29, devices-6-rmx2061, user | Adreno 618 Turnip Vulkan (`gles_frames=0`), `a615_zap.mbn` + `a618_gmu.bin`/`a630_sqe.fw` from stock partitions |
+| Touch | works | 2026-12-29, devices-6-rmx2061, user | Novatek NT36672C in-cell SPI (`novatek,nt36xxx-spi`), stripped `novatek_nt36672c_jdi_fw.bin` in tail |
+| Keys | works | 2026-12-29, devices-6-rmx2061, user | Power, volume up (PM6150 resin), volume down (gpio117) |
+| Haptics | works | 2026-12-29, devices-6-rmx2061, probe | PM6150 LDO (`pm8xxx_vib_ffmemless`, `hapticd`) |
+| Storage | works | 2026-12-29, devices-6-rmx2061, user | UFS; TrustZone PIN via `qseecom-gatekeeper-offsets` (`gatekeeper=qseecom-offsets`, `secure-storage=qseecom`) with authenticated RPMB commits; Android 11 `keymaster64` does not implement KeyMint (`keymint` omitted) |
+| USB device | works | 2026-12-29, devices-6-rmx2061, user | USB networking and SSH (`10.77.71.2`) |
 | USB host | untested | | |
 | Video out (USB-C) | none | | |
-| Charging | untested | | |
-| Battery | untested | | TI BQ27421 fuel gauge |
-| Wi-Fi | untested | | WCN3990 (`ath10k`) |
-| Bluetooth | untested | | WCN3990 (`qca` firmware from stock `bluetooth` partition) |
-| Speakers | untested | | Mono TFA9874 on `TERT_MI2S_RX`, via `Realme-rmx2061` UCM2 (S16LE, 48 kHz, headroom 1024) |
-| Microphones | untested | | WCD9375 AMIC1 (`ADC0`) and AMIC3 (`ADC2`/`INP3`) via TX macro `TX_CODEC_DMA_TX_3` |
-| Headphone jack | untested | | 3.5 mm jack via WCD9375 (`Headphone Jack` / `Mic Jack`, `ADC2`/`INP2`) |
-| Mobile data | untested | | `dmail` IPA v4.2 (`qmap = "v4"`, `rx = 1`, `tx = 9`); `rmtfs` shadows `oppostanvbk`/`oppodycnvbk` read-only and synthesizes `/oppo/oem_partion` |
+| Charging | untested | | `pm6150_charger` is not yet wired in `qcom_smbx` |
+| Battery | works | 2026-12-29, devices-6-rmx2061, probe | TI BQ27421 fuel gauge (`4210 mAh` / `16293 mWh`) |
+| Wi-Fi | works | 2026-12-29, devices-6-rmx2061, user | WCN3990 (`ath10k`), 5 GHz 80 MHz (`firmware-5.bin` + `board-2.bin` in tail) |
+| Bluetooth | works | 2026-12-29, devices-6-rmx2061, probe | WCN3990 (`hci0` powered, `qca` firmware from stock `bluetooth` partition) |
+| Speakers | works | 2026-12-29, devices-6-rmx2061, user | Mono TFA9874 on `TERT_MI2S_RX` via `Realme-rmx2061` UCM2 (S16LE, 48 kHz, headroom 1024); earpiece on `RX_CODEC_DMA_RX_0` also verified (probe) |
+| Microphones | works | 2026-12-29, devices-6-rmx2061, probe | WCD9375 AMIC1 (`ADC0`) and AMIC3 (`ADC2`/`INP3`) via `TX_CODEC_DMA_TX_3` (`hw:0,1` stereo capture verified) |
+| Headphone jack | untested | | 3.5 mm jack via WCD9375 (`Headphone Jack` input registered, UCM2 routes wired, analog playback/mic untested) |
+| Mobile data | untested | | `dmail` ready (`qmap = "v4"`, `rx = 1`, `tx = 9`); `rmtfs` serves `oppostanvbk`/`oppodycnvbk` read-only and synthesizes `/oppo/oem_partion` (159,648 B); live SIM not tested |
 | SMS | untested | | `dmail` |
 | Calls | untested | | `dmail` |
-| Call audio | untested | | `VoiceCall.conf` routes `VoiceMMode1` (`hw:0,2`) exclusively via `callaudio` (Earpiece, Speaker, Headphones, Mic, Headset) |
+| Call audio | untested | 2026-12-29, devices-6-rmx2061, probe | `VoiceCall.conf` verb activates cleanly (`Earpiece`/`Speaker` switching verified via `alsaucm`; live call untested) |
 | VoLTE | untested | | `dmail` IMS identity set to Android 11 `RMX2061` / `RKQ1.201112.002` |
 | GNSS | untested | | |
 | NFC | untested | | |
-| Camera | untested | | 6 sensors: S5KGW1 (64 MP main), S5K3M5 (13 MP tele), Hi-846 (8 MP rear UW), IMX471 (16 MP front), GC8054 (8 MP front UW), GC2375H (2 MP macro); `braun` sensor profiles and CCM calibration added |
+| Camera | partial | 2026-12-29, devices-6-rmx2061, user | All 6 sensors probed and tuned in `braun` (S5KGW1 64 MP main + BU64253 focus, S5K3M5 13 MP tele + focus, Hi-846 8 MP rear UW, IMX471 16 MP front, GC8054 8 MP front UW, GC2375H 2 MP macro); Denial Camera app works with main rear + autofocus and main front (multi-sensor selector UI pending upstream) |
 | Video decode | untested | | Venus (`venus.mbn` from stock partitions) |
-| Rotation | untested | | ADSP sensors via `hexagonrpcd@adsp` (`socinfo` IDP) |
-| Light and proximity | untested | | ADSP sensors via `hexagonrpcd@adsp` |
-| Compass and gyroscope | untested | | ADSP sensors via `hexagonrpcd@adsp` |
-| Fingerprint | not started | | Goodix GF3626 side capacitive (`Worker=gf3626-qsee` in `fingerprint/sensor.conf`; QSEECOM resident unit not yet wired in `tail-units`) |
-| Suspend | untested | | Sleep left off initially (no `systemd/sleep.conf.d/70-phone-sleep.conf`) |
+| Rotation | works | 2026-12-29, devices-6-rmx2061, probe | ADSP BMI160 accelerometer and gyroscope via `hexagonrpcd@adsp` (`oplus,sensor-devinfo` 3856 B SMEM + PR #27 write paths) and `steinerd` |
+| Light and proximity | works | 2026-12-29, devices-6-rmx2061, probe | ADSP STK3A5X ambient light and proximity streaming via `steinerd` |
+| Compass and gyroscope | works | 2026-12-29, devices-6-rmx2061, probe | ADSP AK0991X magnetometer (`mag`, `mag_cal` via `oppo mag_fusion`) and BMI160 gyroscope (`gyro`, `gyro_cal`, `gravity`, `rotv`, `game_rv`) streaming via `steinerd` |
+| Fingerprint | works | 2026-12-29, devices-6-rmx2061, user | Goodix GF3626 side capacitive sensor via `gf3626-qsee-resident.service` and `fprintd`; TrustZone `goodixfp` unwraps `keymaster64` `0x205` HMAC key for genuine Gatekeeper HAT verification; Settings enrolls (20 touches), templates persist in `/var/lib/phonewave-fingerprint/gf3626-qsee/`, and lock-screen unlock works |
+| Suspend | works | 2026-12-29, devices-6-rmx2061, probe | `s2idle` (`AllowSuspend=yes` in `70-phone-sleep.conf`, `runtime-pm-auto` on USB controllers/PHY); `rtcwake -m freeze -s 5` suspends and resumes cleanly with services intact |
 | Cooling | untested | | |
-| Denial | untested | | |
-| Native apps | untested | | |
+| Denial | works | 2026-12-29, devices-6-rmx2061, user | Denial 0.7.12 running on Turnip Adreno 618 Vulkan |
+| Native apps | works | 2026-12-29, devices-6-rmx2061, user | Settings, Camera, Sensors verified |
 | Android apps | untested | | |

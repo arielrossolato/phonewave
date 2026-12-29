@@ -1,7 +1,6 @@
 # Realme 6 Pro rear main camera (Samsung S5KGW1, 64 MP, BU64253 lens).
 # Colour matrix from Project Luma reatoll-camera tuning (ct 6500, Rec.709 luminance preserved).
 role = "main"
-facing = "back"
 rotation = 270
 
 [[ccm]]

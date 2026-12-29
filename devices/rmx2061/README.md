@@ -33,28 +33,43 @@ Set `PERPETUA_BUILD`, `PHONEWAVE_KERNEL` and `PHONEWAVE_VAULT`; stock inputs are
 - Uses `$V/boot.img` (falling back to `$V/stock/boot.img`) as the Android
   header-v2 gzip template.
 - Unpacks the ramdisk from `INIT_BOOT` (`unpack_bootimg`).
-- Keeps `tail.erofs` small (well inside the 64 MiB `boot` partition) because
-  `boot/tail/stock-firmware.conf` bind-mounts `modem`, `super/vendor`,
-  `super/odm`, and `bluetooth` read-only at boot. Only optional tiny overrides
-  in `$V/firmware/tail/` (such as `ath10k` `firmware-5.bin`/`board-2.bin`) are
-  copied into the tail.
-- Calls `linux-perpetua/devices/boot/android-v2` **without `--dtb`** so the
-  stock template DTB stays in place for Oplus ABL and `fdt-handoff`.
+- Keeps `tail.erofs` small (well inside the 64 MiB `boot` partition): the
+  tail carries `boot/tail/stock-firmware.conf`, which bind-mounts `modem`,
+  `super/vendor`, `odm`, and `bluetooth` read-only at boot. `build-boot.sh`
+  also bundles `ath10k` (`firmware-5.bin`, `board-2.bin`, `board.bin`),
+  stripped `novatek_nt36672c_jdi_fw.bin` (0x50-byte header stripped), and
+  fallback `goodixfp.*` in top-level `firmware/` so `stock-firmware`
+  overlays do not shadow them.
+- Passes `--dtb "$LOADER_DTB"` (`sm7125-realme-rmx2061-loader.dtb`, built
+  with `-@` so Oplus ABL matches `qcom,msm-id`/`oppo,dtsi_no=19721` and
+  applies any dtbo overlay targeting `<&soc>`, then `fdt-handoff` switches to
+  the built-in `sm7125-realme-rmx2061.dtb`).
+- Guards the 64 MiB `boot` partition limit; vault images are never rewritten,
+  so each build needs a fresh name.
 
 ## Notes
 
+- **Display**: JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY.
 - **Audio**: `services/audio/ucm/ucm2/Qualcomm/sm7125/Realme-rmx2061/`
-  (linked from `conf.d/sm8250/Realme-rmx2061.conf`) and
+  referenced from `conf.d/sm7125/Realme-rmx2061.conf` and
   `51-phone-audio.conf` (`S16LE`, `48000` Hz, headroom `1024`). Call audio
   uses `VoiceMMode1` (`hw:${CardId},2`) exclusively via `callaudio`.
+- **Camera**: all 6 sensors probed and tuned in `braun` (S5KGW1 64 MP main
+  + BU64253 focus, S5K3M5 13 MP tele + focus, Hi-846 8 MP rear UW, IMX471
+  16 MP front, GC8054 8 MP front UW, GC2375H 2 MP macro).
 - **Modem**: `rmtfs` serves `oppostanvbk`/`oppodycnvbk` read-only from a RAM
   shadow and synthesizes `/oppo/oem_partion` (`rmtfs-realme-nv-backup.patch`).
   `dmail` uses IPA v4.2 (`qmap = "v4"`, `rx = 1`, `tx = 9`).
-- **Fingerprint**: Goodix GF3626 side capacitive sensor (`Worker=gf3626-qsee`
-  in `boot/tail/fingerprint/sensor.conf`). No `tail-units` rule is wired yet
-  because the QSEECOM GF3626 resident unit is pending.
-- **Sleep**: disabled initially (no `systemd/sleep.conf.d/70-phone-sleep.conf`
-  override in the tail).
+- **Security & Fingerprint**: `secure-storage=qseecom`,
+  `gatekeeper=qseecom-offsets` (Android 11 `keymaster64` uses offsets
+  layout; no KeyMint support), Goodix GF3626 side capacitive sensor via
+  `gf3626-qsee-resident.service` (`tail-units`, `fingerprint/sensor.conf`).
+- **Sensors**: ADSP via `hexagonrpcd@adsp` (`0008`–`0011` PR #27 write paths
+  + `sensors/persist/` staged writable in `/run/hexagonrpcd`, kernel
+  `oplus,sensor-devinfo` 3856-byte SMEM item 130).
+- **Sleep**: `AllowSuspend=yes` in
+  `boot/tail/systemd/sleep.conf.d/70-phone-sleep.conf`,
+  `runtime-pm-auto=a600000.usb,a6f8800.usb,88e3000.phy`.
 - **Firmware**: `boot/tail/stock-firmware.conf` binds the non-A/B stock
-  partitions; populate `boot/tail/stock-firmware.sha256` and confirm exact
-  `firmware-name` subpaths during first bring-up.
+  partitions read-only; large DSP/modem/vendor/bluetooth blobs stay there and
+  only tiny non-partition overrides live in the tail.
