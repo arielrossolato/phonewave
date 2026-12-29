@@ -170,16 +170,20 @@ static inline void gf_milan_stage_cap_cfg(uint8_t cap[GF_CAP_LEN])
 	gf_put32(cap, GF_CAP_CFG_VAL, 0x200u);
 }
 
+/* goodixfp entry-2 cmd 109 (gf_ta_set_hmac_key -> gf_set_hmac_key) copies
+ * 0x100 bytes from data[0], reads token_encap_key_offset at +0x04 and
+ * token_encap_key_len at +0x08 (keymaster64 0x205 reply struct layout),
+ * and calls qsee_decapsulate_inter_app_message() on data + offset. */
 static inline bool gf_milan_build_hmac_relay(uint8_t out[GF_LEN_HMAC_RELAY],
 					     const uint8_t *blob, size_t len)
 {
-	if (!blob || !len || len > GF_LEN_HMAC_RELAY - 0x14u)
+	if (!blob || !len || len > GF_LEN_HMAC_RELAY - 0x0cu)
 		return false;
 	memset(out, 0, GF_LEN_HMAC_RELAY);
-	gf_put32(out, 0x04, 1000u);
-	gf_put32(out, 0x08, 10u);
-	gf_put32(out, 0x10, (uint32_t)len);
-	memcpy(out + 0x14, blob, len);
+	gf_put32(out, 0x00, 0u);
+	gf_put32(out, 0x04, 0x0cu);
+	gf_put32(out, 0x08, (uint32_t)len);
+	memcpy(out + 0x0c, blob, len);
 	return true;
 }
 

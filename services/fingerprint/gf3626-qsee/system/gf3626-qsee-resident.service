@@ -8,7 +8,6 @@ After=qseecom-secure-storage.service systemd-tmpfiles-setup.service
 Before=fprintd.service
 ConditionPathExists=/dev/tee_fp
 ConditionPathExists=/dev/qseecom_app
-ConditionPathExists=/run/stock-firmware/odm/vendor/firmware/goodixfp.mdt
 
 [Service]
 Type=notify

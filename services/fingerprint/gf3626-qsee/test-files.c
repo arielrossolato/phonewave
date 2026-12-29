@@ -218,10 +218,10 @@ static void test_proto(void)
 	uint8_t rbuf[GF_LEN_HMAC_RELAY];
 	uint8_t big[GF_LEN_HMAC_RELAY];
 	memset(big, 1, sizeof(big));
-	check(!gf_milan_build_hmac_relay(rbuf, big, GF_LEN_HMAC_RELAY - 0x13u));
+	check(!gf_milan_build_hmac_relay(rbuf, big, GF_LEN_HMAC_RELAY - 0x0bu));
 	check(gf_milan_build_hmac_relay(rbuf, big, 152u));
-	check(gf_get32(rbuf, 0x04) == 1000u && gf_get32(rbuf, 0x08) == 10u &&
-	      gf_get32(rbuf, 0x10) == 152u);
+	check(gf_get32(rbuf, 0x00) == 0u && gf_get32(rbuf, 0x04) == 0x0cu &&
+	      gf_get32(rbuf, 0x08) == 152u && rbuf[0x0c] == 1u);
 
 	/* Persistent capture buffer unaligned offset helper */
 	uint8_t *cap = calloc(1, GF_CAP_LEN);

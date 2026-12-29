@@ -51,7 +51,7 @@ static volatile sig_atomic_t worker_stopping;
 #define GF_FP_DEVICE			"/dev/tee_fp"
 #define GF_QSEECOM_DEVICE		"/dev/qseecom_app"
 #define GF_FIRMWARE_PRIMARY		"/run/stock-firmware/odm/vendor/firmware/goodixfp.mdt"
-#define GF_FIRMWARE_SUBPATH		"qcom/sm7125/realme/rmx2061/goodixfp.mdt"
+#define GF_FIRMWARE_SUBPATH		"goodixfp/goodixfp.mdt"
 #define GF_MAX_APP			(8 * 1024 * 1024)
 #define GF_KEYMASTER_APP		"keymaster64"
 #define GF_FILE_LISTENER		0x0au
@@ -65,7 +65,7 @@ static volatile sig_atomic_t worker_stopping;
 #define GF_SOCKET_PATH			GF_RUNTIME_DIR "/worker.sock"
 
 #define GF_VERIFY_MAX_PRESS_RETRIES	3u
-#define GF_ENROLL_TOTAL_EST		10u
+#define GF_ENROLL_TOTAL_EST		20u
 
 struct gf_res {
 	uint32_t status;
@@ -285,9 +285,15 @@ static int gf_send(struct gf_ctx *f, uint32_t entry, uint32_t cmd_id,
 		f->broken = true;
 	} else if (res) {
 		res->refused = gf_get32(f->rsp, 0x04) == GF_TA_REFUSED;
-		res->status = res->refused ? GF_TA_DEAD : gf_get32(f->rsp, 0x1c);
-		res->result = data_len >= 0x10u ? gf_get32(data, 0x0c) : 0;
-		res->data_len = data_len >= 0x14u ? gf_get32(data, 0x10) : 0;
+		if (entry == GF_ENTRY_USER_CMD) {
+			res->status = res->refused ? GF_TA_DEAD : gf_get32(f->rsp, 0x00);
+			res->result = res->status;
+			res->data_len = 0;
+		} else {
+			res->status = res->refused ? GF_TA_DEAD : gf_get32(f->rsp, 0x1c);
+			res->result = data_len >= 0x10u ? gf_get32(data, 0x0c) : 0;
+			res->data_len = data_len >= 0x14u ? gf_get32(data, 0x10) : 0;
+		}
 	}
 	explicit_bzero(f->req, GF_MILAN_HDR);
 	explicit_bzero(f->rsp, GF_MILAN_HDR);
@@ -411,8 +417,10 @@ static int gf_load_from(struct gf_ctx *f, const char *mdt)
 		int fd = open(path, O_RDONLY | O_CLOEXEC);
 		if (fd < 0) {
 			rc = -errno;
-			fprintf(stderr, "gf3626-qsee-worker: open %s: %s\n",
-				path, strerror(-rc));
+			if (i != 0 || rc != -ENOENT)
+				fprintf(stderr,
+					"gf3626-qsee-worker: open %s: %s\n",
+					path, strerror(-rc));
 			break;
 		}
 		for (;;) {
@@ -463,6 +471,8 @@ static int gf_load(struct gf_ctx *f, const char *firmware)
 			     u.release, GF_FIRMWARE_SUBPATH) < (int)sizeof(fallback))
 			rc = gf_load_from(f, fallback);
 	}
+	if (rc == -ENOENT)
+		fprintf(stderr, "gf3626-qsee-worker: goodixfp.mdt not found\n");
 	return rc;
 }
 
@@ -540,7 +550,7 @@ static int gf_relay_hmac_key(struct gf_ctx *f)
 		uint32_t len = gf_get32(reply, 8);
 		bool valid = !status && off >= 12u && off <= sizeof(reply) &&
 			     len > 0 && len <= sizeof(reply) - off &&
-			     len <= GF_LEN_HMAC_RELAY - 0x14u;
+			     len <= GF_LEN_HMAC_RELAY - 0x0cu;
 		if (valid) {
 			memcpy(f->hmac_cache, reply + off, len);
 			f->hmac_cache_len = len;
@@ -556,7 +566,12 @@ static int gf_relay_hmac_key(struct gf_ctx *f)
 	int rc = gf_send(f, GF_ENTRY_USER_CMD, GF_HMAC_KEY_RELAY,
 			 frame, GF_LEN_HMAC_RELAY, &res);
 	explicit_bzero(frame, sizeof(frame));
-	return gf_step("hmac_key relay", rc, &res);
+	int step_rc = gf_step("hmac_key relay", rc, &res);
+	if (!step_rc)
+		fprintf(stderr,
+			"gf3626-qsee-worker: hmac_key relay ok (encap_len=%zu status=%u)\n",
+			f->hmac_cache_len, res.status);
+	return step_rc;
 }
 
 static int gf_op_irq_capture(struct gf_ctx *f, struct gf_res *res)
@@ -576,6 +591,16 @@ static int gf_op_irq_capture(struct gf_ctx *f, struct gf_res *res)
 	return 0;
 }
 
+static void gf_cap_clear_event(struct gf_ctx *f)
+{
+	if (!f->cap_buf)
+		return;
+	gf_put32(f->cap_buf, GF_CTX_IRQ_TYPE, 0u);
+	gf_put32(f->cap_buf, GF_CTX_OP, 0u);
+	gf_put32(f->cap_buf, GF_CTX_MODE, 0u);
+	gf_put32(f->cap_buf, GF_EV_FID_OFF, 0u);
+}
+
 static int gf_op_screen_on(struct gf_ctx *f)
 {
 	uint8_t b[GF_LEN_SCREEN_ON] = { 0 };
@@ -588,15 +613,6 @@ static int gf_op_screen_on(struct gf_ctx *f)
 		fprintf(stderr, "gf3626-qsee-worker: screen_on status=%u result=%u\n",
 			res.status, res.result);
 	return 0;
-}
-
-static int gf_op_arm_key_mode(struct gf_ctx *f)
-{
-	uint8_t b[GF_LEN_ARM_KEY_MODE] = { 0 };
-	struct gf_res res = { 0 };
-	int rc = gf_send(f, GF_ENTRY_INVOKE, GF_CMD_ARM_KEY_MODE,
-			 b, sizeof(b), &res);
-	return gf_step("arm_key_mode", rc, &res);
 }
 
 static int gf_op_authenticate(struct gf_ctx *f, uint32_t gid)
@@ -939,18 +955,28 @@ static int do_enroll(struct gf_ctx *f)
 	if (rc)
 		return rc;
 
+	bool latched = false;
+	uint32_t last_step = UINT32_MAX;
+
+	rc = gf_op_screen_on(f);
+	if (rc)
+		return rc;
 	gf_milan_build_enroll(ebuf, 0u, hat);
 	explicit_bzero(hat, sizeof(hat));
 	rc = gf_step("enroll start",
 		     gf_send(f, GF_ENTRY_INVOKE, GF_CMD_ENROLL,
 			     ebuf, sizeof(ebuf), &res), &res);
 	explicit_bzero(ebuf, sizeof(ebuf));
-	if (rc)
+	if (rc || res.result != GF_SUCCESS)
+		fprintf(stderr,
+			"gf3626-qsee-worker: enroll start failed: status=%u result=%u\n",
+			res.status, res.result);
+	if (rc || res.result != GF_SUCCESS) {
+		rc = rc ? rc : -EIO;
 		goto post;
-	if (gf_op_arm_key_mode(f)) {
-		rc = -EIO;
-		goto cancel;
 	}
+	gf_drain_irq(f);
+	gf_cap_clear_event(f);
 	rc = emit_line(f, "UFW1 prepared");
 	if (rc)
 		goto cancel;
@@ -962,17 +988,29 @@ static int do_enroll(struct gf_ctx *f)
 			break;
 		}
 		uint32_t code = 3u, remaining = total > accepted ? total - accepted : 1u;
-		bool completed = false, saw_touch = false;
-		int64_t deadline = monotonic_ms() + 30000;
+		bool completed = false, saw_touch = false, press_accepted = false;
+		int64_t touch_deadline = 0;
 
-		while (!worker_stopping && !completed && monotonic_ms() < deadline) {
+		while (!worker_stopping && !completed) {
+			if (saw_touch && touch_deadline &&
+			    monotonic_ms() >= touch_deadline) {
+				if (press_accepted) {
+					code = 0u;
+					accepted++;
+					remaining = total > accepted ?
+						    total - accepted : 1u;
+				} else {
+					code = 3u;
+				}
+				break;
+			}
 			if (f->resident)
 				resident_notify("WATCHDOG=1");
 			struct pollfd p[2] = {
 				{ .fd = f->ctrl_fd, .events = POLLIN },
 				{ .fd = f->fp_fd, .events = POLLIN },
 			};
-			int r = poll(p, 2, saw_touch ? 100 : 500);
+			int r = poll(p, 2, latched ? 120 : 500);
 			if (r < 0 && errno == EINTR)
 				continue;
 			if (r < 0) {
@@ -987,9 +1025,10 @@ static int do_enroll(struct gf_ctx *f)
 				rc = -EIO;
 				break;
 			}
-			if (p[1].revents & POLLIN)
+			bool got_irq = (p[1].revents & POLLIN) != 0;
+			if (got_irq)
 				gf_drain_irq(f);
-			if (!r && !saw_touch && gf_irq_level(f) <= 0)
+			if (!latched && !got_irq && gf_irq_level(f) <= 0)
 				continue;
 
 			if (gf_op_irq_capture(f, &res)) {
@@ -999,30 +1038,48 @@ static int do_enroll(struct gf_ctx *f)
 			uint32_t irq = gf_get32(f->cap_buf, GF_CTX_IRQ_TYPE);
 			uint32_t op = gf_get32(f->cap_buf, GF_CTX_OP);
 			uint32_t mode = gf_get32(f->cap_buf, GF_CTX_MODE);
-			if (irq & GF_IRQ_FINGER_DOWN)
+			uint32_t step = gf_get32(f->cap_buf, GF_CTX_STEP);
+			if ((irq & GF_IRQ_FINGER_DOWN) || saw_touch)
+				latched = true;
+			if ((irq & GF_IRQ_FINGER_DOWN) ||
+			    (!saw_touch && step >= 2u && step != last_step &&
+			     res.status == GF_SUCCESS && res.result == GF_SUCCESS)) {
 				saw_touch = true;
-			if (op == GF_OP_COMPLETED && mode == 2u) {
-				fid = gf_get32(f->cap_buf, GF_EV_FID_OFF);
-				if (res.status == GF_SUCCESS && res.result == GF_SUCCESS && fid) {
+				latched = true;
+				if (!touch_deadline)
+					touch_deadline = monotonic_ms() + 15000;
+			}
+			last_step = step;
+			if (op == GF_OP_COMPLETED && mode == 2u &&
+			    res.status == GF_SUCCESS) {
+				uint32_t ev_fid = gf_get32(f->cap_buf, GF_EV_FID_OFF);
+				if (ev_fid != 0u) {
+					fid = ev_fid;
 					code = 0u;
 					remaining = 0u;
 					completed = true;
 					break;
 				}
-				code = 3u;
-				break;
 			}
+			if (saw_touch && !(irq & GF_IRQ_FINGER_UP) &&
+			    res.status == GF_SUCCESS && res.result == GF_SUCCESS)
+				press_accepted = true;
 			if (saw_touch && (irq & GF_IRQ_FINGER_UP)) {
-				if (res.status == GF_SUCCESS && res.result == GF_SUCCESS) {
+				if (press_accepted ||
+				    (res.status == GF_SUCCESS &&
+				     res.result == GF_SUCCESS)) {
 					code = 0u;
 					accepted++;
-					remaining = total > accepted ? total - accepted : 1u;
+					remaining = total > accepted ?
+						    total - accepted : 1u;
 				} else {
 					code = 3u;
 				}
 				break;
 			}
 		}
+		if (!rc && worker_stopping && !completed)
+			rc = -ECANCELED;
 		if (rc)
 			break;
 		rc = emit_line(f, "UFW1 captured");
@@ -1078,26 +1135,34 @@ static int do_verify(struct gf_ctx *f)
 {
 	uint32_t code = 1u, matched_fid = 0u, press_fails = 0u;
 	bool captured = false, touch_down = false, helper_capturing = false;
+	int64_t up_deadline = 0;
 	char cmd[64];
 	int rc;
 
-	rc = gf_op_authenticate(f, 0u);
+	rc = gf_op_screen_on(f);
 	if (!rc)
-		rc = gf_op_arm_key_mode(f);
+		rc = gf_op_authenticate(f, 0u);
 	if (rc)
 		return rc;
+	gf_drain_irq(f);
+	gf_cap_clear_event(f);
 	rc = emit_line(f, "UFW1 standby");
 	if (rc)
 		goto cancel;
 
 	while (!worker_stopping && !rc) {
+		if (up_deadline && monotonic_ms() >= up_deadline) {
+			code = 1u;
+			matched_fid = 0u;
+			break;
+		}
 		if (f->resident)
 			resident_notify("WATCHDOG=1");
 		struct pollfd p[2] = {
 			{ .fd = f->ctrl_fd, .events = POLLIN },
 			{ .fd = f->fp_fd, .events = POLLIN },
 		};
-		int r = poll(p, 2, touch_down ? 100 : 500);
+		int r = poll(p, 2, touch_down ? 120 : 500);
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r < 0) {
@@ -1132,10 +1197,15 @@ static int do_verify(struct gf_ctx *f)
 				rc = emit_line(f, "UFW1 resumed");
 				if (rc)
 					break;
-				/* Resume: re-arm 1010 + 1101 only (never 109/1001/1014) */
-				rc = gf_op_authenticate(f, 0u);
+				up_deadline = 0;
+				/* Resume: re-arm 1017 + 1010 only (never 109/1001/1014/1101) */
+				rc = gf_op_screen_on(f);
 				if (!rc)
-					rc = gf_op_arm_key_mode(f);
+					rc = gf_op_authenticate(f, 0u);
+				if (!rc) {
+					gf_drain_irq(f);
+					gf_cap_clear_event(f);
+				}
 				continue;
 			}
 			rc = -ECANCELED;
@@ -1157,23 +1227,32 @@ static int do_verify(struct gf_ctx *f)
 		}
 		uint32_t irq = gf_get32(f->cap_buf, GF_CTX_IRQ_TYPE);
 		uint32_t op = gf_get32(f->cap_buf, GF_CTX_OP);
+		uint32_t ev_fid = gf_get32(f->cap_buf, GF_EV_FID_OFF);
+		uint32_t fid = (op == GF_OP_COMPLETED) ? ev_fid : 0u;
+		bool matched = (op == GF_OP_COMPLETED &&
+				res.status == GF_SUCCESS &&
+				res.result == GF_SUCCESS &&
+				fid && gf_fid_known(f, fid));
 
-		if ((irq & GF_IRQ_FINGER_DOWN) && !touch_down) {
+		if (((irq & GF_IRQ_FINGER_DOWN) && !touch_down) ||
+		    (op == GF_OP_COMPLETED && !helper_capturing)) {
 			touch_down = true;
-			rc = emit_line(f, "UFW1 down");
-			while (!rc && !helper_capturing) {
-				rc = read_control_line(f, cmd, sizeof(cmd), 15000);
+			if (!helper_capturing) {
+				rc = emit_line(f, "UFW1 down");
+				while (!rc && !helper_capturing) {
+					rc = read_control_line(f, cmd, sizeof(cmd), 15000);
+					if (rc)
+						break;
+					if (!strcmp(cmd, "capture"))
+						helper_capturing = true;
+					else if (!strcmp(cmd, "suspend"))
+						rc = emit_line(f, "UFW1 suspend-busy");
+					else
+						rc = -EPROTO;
+				}
 				if (rc)
 					break;
-				if (!strcmp(cmd, "capture"))
-					helper_capturing = true;
-				else if (!strcmp(cmd, "suspend"))
-					rc = emit_line(f, "UFW1 suspend-busy");
-				else
-					rc = -EPROTO;
 			}
-			if (rc)
-				break;
 			if (!captured) {
 				rc = emit_line(f, "UFW1 captured");
 				if (rc)
@@ -1182,11 +1261,10 @@ static int do_verify(struct gf_ctx *f)
 			}
 		}
 
-		if (op == GF_OP_COMPLETED) {
-			uint32_t fid = gf_get32(f->cap_buf, GF_EV_FID_OFF);
+		if (op == GF_OP_COMPLETED &&
+		    (touch_down || (irq & GF_IRQ_FINGER_DOWN) || ev_fid != 0u)) {
 			/* Fail-closed: require status==0, result==0, fid!=0, known */
-			if (res.status == GF_SUCCESS && res.result == GF_SUCCESS &&
-			    fid && gf_fid_known(f, fid)) {
+			if (matched) {
 				code = 0u;
 				matched_fid = fid;
 			} else {
@@ -1195,6 +1273,8 @@ static int do_verify(struct gf_ctx *f)
 			}
 			break;
 		}
+		if ((irq & GF_IRQ_FINGER_UP) && helper_capturing && !up_deadline)
+			up_deadline = monotonic_ms() + 800;
 		if (res.result == GF_AUTH_RETRY) {
 			press_fails++;
 			if (press_fails >= GF_VERIFY_MAX_PRESS_RETRIES) {
@@ -1203,11 +1283,6 @@ static int do_verify(struct gf_ctx *f)
 				break;
 			}
 			continue;
-		}
-		if ((irq & GF_IRQ_FINGER_UP) && helper_capturing) {
-			code = 1u;
-			matched_fid = 0u;
-			break;
 		}
 	}
 
