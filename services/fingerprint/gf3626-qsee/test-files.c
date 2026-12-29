@@ -231,6 +231,16 @@ static void test_proto(void)
 	      gf_get32(cap, GF_CAP_CFG_FLAG) == 0x2000000u &&
 	      gf_get32(cap, GF_CAP_CFG_VAL) == 0x200u);
 	free(cap);
+
+	/* Retryable acquisition set vs definitive/per-frame statuses */
+	check(gf_retryable_acquisition(GF_ERR_ACQUIRED_PARTIAL));
+	check(gf_retryable_acquisition(GF_ERR_ACQUIRED_IMAGER_DIRTY));
+	check(gf_retryable_acquisition(GF_ERR_INVALID_FINGER_PRESS));
+	check(gf_retryable_acquisition(GF_ERR_TOO_FAST));
+	check(gf_retryable_acquisition(GF_ERR_ALGO_FAKE));
+	check(!gf_retryable_acquisition(GF_ERR_NOT_MATCH));
+	check(!gf_retryable_acquisition(GF_AUTH_RETRY));
+	check(!gf_retryable_acquisition(GF_SUCCESS));
 }
 
 int main(void)

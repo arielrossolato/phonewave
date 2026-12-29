@@ -64,7 +64,14 @@ static volatile sig_atomic_t worker_stopping;
 #define GF_RUNTIME_DIR			"/run/phonewave-fingerprint"
 #define GF_SOCKET_PATH			GF_RUNTIME_DIR "/worker.sock"
 
-#define GF_VERIFY_MAX_PRESS_RETRIES	3u
+#define GF_VERIFY_MAX_RETRY_FRAMES	8u
+#define GF_VERIFY_MAX_PREPROCESS_RETRIES 3u
+#define GF_VERIFY_MAX_PREPROCESS_SESSION 6u
+#define GF_VERIFY_FINGER_UP_TIMEOUT_MS	2000
+#define GF_VERIFY_ACTIVE_POLL_MS	60
+#define GF_VERIFY_BURST_TAIL_MS		550
+#define GF_VERIFY_UP_TAIL_MS		150
+#define GF_COLD_BOOT_RELEASE_MS		1500
 #define GF_ENROLL_TOTAL_EST		20u
 
 struct gf_res {
@@ -97,6 +104,7 @@ struct gf_ctx {
 	bool resident;
 	uint32_t fids[GF_MAX_FINGERS];
 	uint32_t n_fids;
+	bool need_finger_up;
 	FILE *records;
 };
 
@@ -114,6 +122,43 @@ static uint64_t realtime_ms(void)
 	if (clock_gettime(CLOCK_REALTIME, &ts) < 0)
 		return 0;
 	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+struct gf_verify_diag {
+	int64_t ms;
+	uint32_t status;
+	uint32_t result;
+	uint32_t irq;
+	uint32_t op;
+	uint32_t mode;
+	uint32_t step;
+	uint32_t fid;
+	uint32_t retry_frames;
+	uint32_t preprocess_retries;
+	uint32_t n_fids;
+	int fid_known;
+	int touch_down;
+};
+
+static bool gf_verify_debug_enabled(void)
+{
+	static int cached = -1;
+	if (cached < 0) {
+		const char *v = getenv("GF3626_DEBUG_VERIFY");
+		cached = v && *v && strcmp(v, "0") != 0;
+	}
+	return cached != 0;
+}
+
+static void gf_verify_diag(const char *event,
+			   const struct gf_verify_diag *d)
+{
+	fprintf(stderr,
+		"gf3626-qsee-worker: verify %s ms=%lld status=%u result=%u irq=0x%x op=%u mode=%u step=%u fid=%u fid_known=%d retry_frames=%u preprocess_retries=%u touch_down=%d n_fids=%u\n",
+		event, (long long)d->ms, d->status, d->result, d->irq,
+		d->op, d->mode, d->step, d->fid, d->fid_known,
+		d->retry_frames, d->preprocess_retries, d->touch_down,
+		d->n_fids);
 }
 
 static void resident_notify(const char *msg)
@@ -194,17 +239,26 @@ static void gf_fids_load(struct gf_ctx *f)
 	}
 }
 
-static void gf_fids_save(struct gf_ctx *f)
+static int gf_fids_save(struct gf_ctx *f)
 {
-	if (f->files.dir < 0)
-		return;
-	char tmp[32];
+	if (f->files.dir < 0) {
+		fprintf(stderr,
+			"gf3626-qsee-worker: save %s failed: state directory unavailable\n",
+			GF_FIDS_FILE);
+		return -EBADF;
+	}
+	char tmp[40];
 	snprintf(tmp, sizeof(tmp), "%s.tmp", GF_FIDS_FILE);
 	int fd = openat(f->files.dir, tmp,
 			O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC,
 			0600);
-	if (fd < 0)
-		return;
+	if (fd < 0) {
+		int err = errno;
+		fprintf(stderr,
+			"gf3626-qsee-worker: save %s failed: open temp: %s\n",
+			GF_FIDS_FILE, strerror(err));
+		return -err;
+	}
 	char buf[160];
 	size_t off = 0;
 	for (uint32_t i = 0; i < f->n_fids && off < sizeof(buf); i++) {
@@ -213,17 +267,38 @@ static void gf_fids_save(struct gf_ctx *f)
 			break;
 		off += (size_t)w;
 	}
-	bool ok = (!off || gf_fs_write_all(fd, (const uint8_t *)buf, off) == (ssize_t)off) &&
-		  !fsync(fd);
-	close(fd);
-	if (ok) {
-		if (!renameat(f->files.dir, tmp, f->files.dir, GF_FIDS_FILE))
-			(void)fsync(f->files.dir);
-		else
-			(void)unlinkat(f->files.dir, tmp, 0);
-	} else {
-		(void)unlinkat(f->files.dir, tmp, 0);
+	errno = 0;
+	bool ok = !off ||
+		  gf_fs_write_all(fd, (const uint8_t *)buf, off) == (ssize_t)off;
+	if (ok && fsync(fd) < 0)
+		ok = false;
+	int err = ok ? 0 : (errno ? errno : EIO);
+	if (close(fd) < 0 && ok) {
+		ok = false;
+		err = errno ? errno : EIO;
 	}
+	if (!ok) {
+		int rc = -(err ? err : EIO);
+		(void)unlinkat(f->files.dir, tmp, 0);
+		fprintf(stderr, "gf3626-qsee-worker: save %s failed: %s\n",
+			GF_FIDS_FILE, strerror(-rc));
+		return rc;
+	}
+	if (renameat(f->files.dir, tmp, f->files.dir, GF_FIDS_FILE) < 0) {
+		int rerr = errno ? errno : EIO;
+		(void)unlinkat(f->files.dir, tmp, 0);
+		fprintf(stderr, "gf3626-qsee-worker: save %s failed: rename: %s\n",
+			GF_FIDS_FILE, strerror(rerr));
+		return -rerr;
+	}
+	if (fsync(f->files.dir) < 0) {
+		int derr = errno ? errno : EIO;
+		fprintf(stderr,
+			"gf3626-qsee-worker: save %s failed: directory fsync: %s\n",
+			GF_FIDS_FILE, strerror(derr));
+		return -derr;
+	}
+	return 0;
 }
 
 static bool gf_fid_known(const struct gf_ctx *f, uint32_t fid)
@@ -241,7 +316,7 @@ static void gf_fid_add(struct gf_ctx *f, uint32_t fid)
 	if (!fid || gf_fid_known(f, fid) || f->n_fids >= GF_MAX_FINGERS)
 		return;
 	f->fids[f->n_fids++] = fid;
-	gf_fids_save(f);
+	(void)gf_fids_save(f);
 }
 
 static void gf_fid_remove(struct gf_ctx *f, uint32_t fid)
@@ -249,7 +324,7 @@ static void gf_fid_remove(struct gf_ctx *f, uint32_t fid)
 	for (uint32_t i = 0; i < f->n_fids; i++) {
 		if (f->fids[i] == fid) {
 			f->fids[i] = f->fids[--f->n_fids];
-			gf_fids_save(f);
+			(void)gf_fids_save(f);
 			return;
 		}
 	}
@@ -733,14 +808,36 @@ static int gf_cold_boot(struct gf_ctx *f)
 	}
 	(void)gf_op_screen_on(f);
 
-	/* 4. Two idle 1016 polls with the persistent capture buffer */
+	/* 4. Guard against a finger resting on the power button at cold boot. */
+	if (gf_irq_level(f) > 0) {
+		int64_t deadline = monotonic_ms() + GF_COLD_BOOT_RELEASE_MS;
+		while (gf_irq_level(f) > 0) {
+			int64_t now = monotonic_ms();
+			if (now >= deadline) {
+				fprintf(stderr,
+					"gf3626-qsee-worker: cold boot finger still pressed after %d ms\n",
+					GF_COLD_BOOT_RELEASE_MS);
+				break;
+			}
+			int64_t rem = deadline - now;
+			struct pollfd p = { .fd = f->fp_fd, .events = POLLIN };
+			int wait = rem > 25 ? 25 : (int)rem;
+			int r = poll(&p, 1, wait);
+			if (r > 0 && (p.revents & POLLIN))
+				gf_drain_irq(f);
+			else if (r > 0 && (p.revents & (POLLERR | POLLNVAL)))
+				break;
+		}
+	}
+
+	/* 5. Two idle 1016 polls with the persistent capture buffer */
 	for (int i = 0; i < 2; i++) {
 		rc = gf_op_irq_capture(f, &res);
 		if (gf_step("boot irq poll", rc, &res))
 			return -EIO;
 	}
 
-	/* 5. Single 1014 SET_ACTIVE_GROUP */
+	/* 6. Single 1014 SET_ACTIVE_GROUP */
 	{
 		uint8_t b[GF_LEN_SET_ACTIVE_GROUP] = { 0 };
 		rc = gf_step("set_active_group",
@@ -1131,38 +1228,175 @@ post:
 	return rc;
 }
 
-static int do_verify(struct gf_ctx *f)
+static int gf_verify_suspend_cycle(struct gf_ctx *f)
 {
-	uint32_t code = 1u, matched_fid = 0u, press_fails = 0u;
-	bool captured = false, touch_down = false, helper_capturing = false;
-	int64_t up_deadline = 0;
 	char cmd[64];
-	int rc;
+	(void)gf_op_cancel(f);
+	gf_drain_irq(f);
+	int rc = emit_line(f, "UFW1 suspended");
+	if (rc)
+		return rc;
+	for (;;) {
+		rc = read_control_line(f, cmd, sizeof(cmd), -1);
+		if (rc)
+			return rc;
+		if (!strcmp(cmd, "resume"))
+			break;
+	}
+	return emit_line(f, "UFW1 resumed");
+}
 
-	rc = gf_op_screen_on(f);
-	if (!rc)
-		rc = gf_op_authenticate(f, 0u);
+static int gf_verify_wait_release(struct gf_ctx *f, int timeout_ms,
+				  bool *timed_out)
+{
+	*timed_out = false;
+	int64_t deadline = monotonic_ms() + timeout_ms;
+	while (!worker_stopping) {
+		if (gf_irq_level(f) <= 0) {
+			gf_drain_irq(f);
+			f->need_finger_up = false;
+			return 0;
+		}
+		int64_t now = monotonic_ms();
+		if (now >= deadline) {
+			*timed_out = true;
+			return 0;
+		}
+		if (f->resident)
+			resident_notify("WATCHDOG=1");
+		int64_t rem = deadline - now;
+		int wait = rem > 50 ? 50 : (int)rem;
+		struct pollfd p[2] = {
+			{ .fd = f->ctrl_fd, .events = POLLIN },
+			{ .fd = f->fp_fd, .events = POLLIN },
+		};
+		int r = poll(p, 2, wait);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r < 0)
+			return -errno;
+		if (p[0].revents) {
+			char cmd[64];
+			int cr = read_control_line(f, cmd, sizeof(cmd), 100);
+			if (cr)
+				return cr;
+			if (!strcmp(cmd, "suspend")) {
+				int sr = gf_verify_suspend_cycle(f);
+				if (sr)
+					return sr;
+				continue;
+			}
+			return -EPROTO;
+		}
+		if (p[1].revents & (POLLERR | POLLNVAL))
+			return -EIO;
+		if (p[1].revents & POLLIN)
+			gf_drain_irq(f);
+	}
+	return -ECANCELED;
+}
+
+static int gf_verify_arm(struct gf_ctx *f)
+{
+	struct gf_res res = { 0 };
+	int rc = gf_op_screen_on(f);
 	if (rc)
 		return rc;
 	gf_drain_irq(f);
 	gf_cap_clear_event(f);
+	/* Stock/reference baseline 1016 poll before arming 1010. */
+	rc = gf_op_irq_capture(f, &res);
+	if (rc)
+		return rc;
+	if (res.status != GF_SUCCESS)
+		fprintf(stderr,
+			"gf3626-qsee-worker: verify baseline irq poll status=%u result=%u\n",
+			res.status, res.result);
+	rc = gf_op_authenticate(f, 0u);
+	if (rc)
+		return rc;
+	gf_drain_irq(f);
+	gf_cap_clear_event(f);
+	return 0;
+}
+
+static bool gf_verify_retry_cap(uint32_t *retry_frames,
+				const char **exit_reason)
+{
+	(*retry_frames)++;
+	if (*retry_frames < GF_VERIFY_MAX_RETRY_FRAMES)
+		return false;
+	*exit_reason = "retry-frame-cap";
+	return true;
+}
+
+static int do_verify(struct gf_ctx *f)
+{
+	uint32_t code = 1u, matched_fid = 0u;
+	uint32_t retry_frames = 0u, preprocess_retries = 0u;
+	uint32_t preprocess_session_retries = 0u;
+	bool captured = false, touch_down = false, helper_capturing = false;
+	bool timeout_exit = false;
+	const char *exit_reason = NULL;
+	bool debug = gf_verify_debug_enabled();
+	int64_t burst_until = 0, tail_deadline = 0, next_poll = 0;
+	struct gf_verify_diag diag = { 0 };
+	char cmd[64];
+	int rc;
+
+	if (f->need_finger_up || gf_irq_level(f) > 0) {
+		bool timed_out = false;
+		rc = gf_verify_wait_release(f, GF_VERIFY_FINGER_UP_TIMEOUT_MS,
+					    &timed_out);
+		if (rc)
+			return rc;
+		if (timed_out) {
+			diag.ms = monotonic_ms();
+			diag.touch_down = 1;
+			diag.n_fids = f->n_fids;
+			gf_verify_diag("finger-up-timeout", &diag);
+		}
+	}
+
+	rc = gf_verify_arm(f);
+	if (rc)
+		return rc;
 	rc = emit_line(f, "UFW1 standby");
 	if (rc)
 		goto cancel;
 
 	while (!worker_stopping && !rc) {
-		if (up_deadline && monotonic_ms() >= up_deadline) {
-			code = 1u;
+		int64_t now = monotonic_ms();
+		if (!touch_down && tail_deadline && now >= tail_deadline) {
+			/* Case A: too-short/retryable press, leave Denial armed. */
+			code = 3u;
 			matched_fid = 0u;
+			timeout_exit = true;
+			exit_reason = "finger-up-tail-timeout";
 			break;
 		}
 		if (f->resident)
 			resident_notify("WATCHDOG=1");
+
+		bool active_hint = touch_down || helper_capturing || tail_deadline ||
+				   burst_until > now;
+		int wait_ms;
+		if (active_hint) {
+			if (next_poll <= now) {
+				wait_ms = 0;
+			} else {
+				int64_t rem = next_poll - now;
+				wait_ms = rem > 1000 ? 1000 : (int)rem;
+			}
+		} else {
+			/* Event-driven idle; slow tick only for the service watchdog. */
+			wait_ms = 1000;
+		}
 		struct pollfd p[2] = {
 			{ .fd = f->ctrl_fd, .events = POLLIN },
 			{ .fd = f->fp_fd, .events = POLLIN },
 		};
-		int r = poll(p, 2, touch_down ? 120 : 500);
+		int r = poll(p, 2, wait_ms);
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r < 0) {
@@ -1176,36 +1410,19 @@ static int do_verify(struct gf_ctx *f)
 				break;
 			}
 			if (!strcmp(cmd, "suspend")) {
-				if (touch_down) {
+				if (touch_down || helper_capturing) {
 					rc = emit_line(f, "UFW1 suspend-busy");
 					continue;
 				}
-				/* Quiesce without sending 1018 SCREEN_OFF */
-				(void)gf_op_cancel(f);
-				gf_drain_irq(f);
-				rc = emit_line(f, "UFW1 suspended");
+				rc = gf_verify_suspend_cycle(f);
 				if (rc)
 					break;
-				do {
-					if (read_control_line(f, cmd, sizeof(cmd), -1) < 0) {
-						rc = -ECANCELED;
-						break;
-					}
-				} while (strcmp(cmd, "resume"));
+				tail_deadline = 0;
+				burst_until = 0;
+				next_poll = 0;
+				rc = gf_verify_arm(f);
 				if (rc)
 					break;
-				rc = emit_line(f, "UFW1 resumed");
-				if (rc)
-					break;
-				up_deadline = 0;
-				/* Resume: re-arm 1017 + 1010 only (never 109/1001/1014/1101) */
-				rc = gf_op_screen_on(f);
-				if (!rc)
-					rc = gf_op_authenticate(f, 0u);
-				if (!rc) {
-					gf_drain_irq(f);
-					gf_cap_clear_event(f);
-				}
 				continue;
 			}
 			rc = -ECANCELED;
@@ -1215,18 +1432,43 @@ static int do_verify(struct gf_ctx *f)
 			rc = -EIO;
 			break;
 		}
-		if (p[1].revents & POLLIN)
+		bool irq_event = false;
+		if (p[1].revents & POLLIN) {
 			gf_drain_irq(f);
-		if (!r && !touch_down && gf_irq_level(f) <= 0)
+			irq_event = true;
+		}
+		now = monotonic_ms();
+		if (irq_event) {
+			burst_until = now + GF_VERIFY_BURST_TAIL_MS;
+			if (!active_hint)
+				next_poll = now;
+		}
+		int level = gf_irq_level(f);
+		if (level > 0) {
+			burst_until = now + GF_VERIFY_BURST_TAIL_MS;
+			if (!active_hint)
+				next_poll = now;
+		}
+		bool active = touch_down || helper_capturing || tail_deadline ||
+			      burst_until > now || level > 0;
+		if (!active) {
+			next_poll = 0;
 			continue;
+		}
+		if (next_poll > now)
+			continue;
+		next_poll = now + GF_VERIFY_ACTIVE_POLL_MS;
 
 		struct gf_res res = { 0 };
 		if (gf_op_irq_capture(f, &res)) {
 			rc = -EIO;
 			break;
 		}
+		now = monotonic_ms();
 		uint32_t irq = gf_get32(f->cap_buf, GF_CTX_IRQ_TYPE);
 		uint32_t op = gf_get32(f->cap_buf, GF_CTX_OP);
+		uint32_t mode = gf_get32(f->cap_buf, GF_CTX_MODE);
+		uint32_t step = gf_get32(f->cap_buf, GF_CTX_STEP);
 		uint32_t ev_fid = gf_get32(f->cap_buf, GF_EV_FID_OFF);
 		uint32_t fid = (op == GF_OP_COMPLETED) ? ev_fid : 0u;
 		bool matched = (op == GF_OP_COMPLETED &&
@@ -1234,9 +1476,15 @@ static int do_verify(struct gf_ctx *f)
 				res.result == GF_SUCCESS &&
 				fid && gf_fid_known(f, fid));
 
+		if (irq & (GF_IRQ_FINGER_DOWN | GF_IRQ_FINGER_UP))
+			burst_until = now + GF_VERIFY_BURST_TAIL_MS;
+		if (irq & GF_IRQ_FINGER_DOWN)
+			tail_deadline = 0;
+
 		if (((irq & GF_IRQ_FINGER_DOWN) && !touch_down) ||
 		    (op == GF_OP_COMPLETED && !helper_capturing)) {
 			touch_down = true;
+			tail_deadline = 0;
 			if (!helper_capturing) {
 				rc = emit_line(f, "UFW1 down");
 				while (!rc && !helper_capturing) {
@@ -1261,29 +1509,153 @@ static int do_verify(struct gf_ctx *f)
 			}
 		}
 
+		if (irq & GF_IRQ_FINGER_UP) {
+			touch_down = false;
+			retry_frames = 0u;
+			preprocess_retries = 0u;
+			if (gf_irq_level(f) <= 0)
+				f->need_finger_up = false;
+			if (helper_capturing && !tail_deadline)
+				tail_deadline = now + GF_VERIFY_UP_TAIL_MS;
+		}
+
+		diag.status = res.status;
+		diag.result = res.result;
+		diag.irq = irq;
+		diag.op = op;
+		diag.mode = mode;
+		diag.step = step;
+		diag.fid = ev_fid;
+		diag.fid_known = gf_fid_known(f, ev_fid) ? 1 : 0;
+		diag.retry_frames = retry_frames;
+		diag.preprocess_retries = preprocess_retries;
+		diag.touch_down = touch_down ? 1 : 0;
+		diag.n_fids = f->n_fids;
+		diag.ms = now;
+		if (debug)
+			gf_verify_diag("poll", &diag);
+
 		if (op == GF_OP_COMPLETED &&
-		    (touch_down || (irq & GF_IRQ_FINGER_DOWN) || ev_fid != 0u)) {
-			/* Fail-closed: require status==0, result==0, fid!=0, known */
+		    (touch_down || helper_capturing ||
+		     (irq & GF_IRQ_FINGER_DOWN) || ev_fid != 0u)) {
 			if (matched) {
 				code = 0u;
 				matched_fid = fid;
-			} else {
+				exit_reason = "match";
+				break;
+			}
+			if (res.result != GF_AUTH_RETRY &&
+			    !gf_retryable_acquisition(res.result)) {
+				/* Genuine completed mismatch, or fail-closed unknown. */
 				code = 1u;
 				matched_fid = 0u;
+				exit_reason = "completed-mismatch";
+				break;
 			}
-			break;
 		}
-		if ((irq & GF_IRQ_FINGER_UP) && helper_capturing && !up_deadline)
-			up_deadline = monotonic_ms() + 800;
+
+		/*
+		 * The TA emits one retry status for a press, then result=0
+		 * frames while the finger stays down. Count those held frames
+		 * too so a sustained wrong-finger press reaches the cap, while
+		 * an early FINGER_UP still resets the count and exits code=3.
+		 */
+		if (touch_down && retry_frames > 0u &&
+		    res.result == GF_SUCCESS && op != GF_OP_COMPLETED &&
+		    ev_fid == 0u) {
+			if (gf_verify_retry_cap(&retry_frames, &exit_reason)) {
+				code = 1u;
+				matched_fid = 0u;
+				break;
+			}
+		}
+
 		if (res.result == GF_AUTH_RETRY) {
-			press_fails++;
-			if (press_fails >= GF_VERIFY_MAX_PRESS_RETRIES) {
+			if (gf_verify_retry_cap(&retry_frames, &exit_reason)) {
 				code = 1u;
 				matched_fid = 0u;
 				break;
 			}
 			continue;
 		}
+
+		if (res.result == GF_ERR_PREPROCESS) {
+			bool finger_still_down =
+				touch_down && !(irq & GF_IRQ_FINGER_UP) &&
+				(((irq & GF_IRQ_FINGER_DOWN) != 0) ||
+				 gf_irq_level(f) > 0);
+			if (finger_still_down &&
+			    preprocess_retries < GF_VERIFY_MAX_PREPROCESS_RETRIES &&
+			    preprocess_session_retries <
+				    GF_VERIFY_MAX_PREPROCESS_SESSION) {
+				preprocess_retries++;
+				preprocess_session_retries++;
+				int pr = gf_op_cancel(f);
+				struct gf_res rr = { 0 };
+				if (!pr)
+					pr = gf_op_irq_capture(f, &rr);
+				if (!pr)
+					pr = gf_op_authenticate(f, 0u);
+				diag.ms = monotonic_ms();
+				diag.preprocess_retries = preprocess_retries;
+				diag.retry_frames = retry_frames;
+				diag.touch_down = touch_down ? 1 : 0;
+				diag.n_fids = f->n_fids;
+				gf_verify_diag("1009-recovery", &diag);
+				if (pr) {
+					rc = pr;
+					break;
+				}
+				next_poll = monotonic_ms() + GF_VERIFY_ACTIVE_POLL_MS;
+				continue;
+			}
+			if (gf_verify_retry_cap(&retry_frames, &exit_reason)) {
+				code = 1u;
+				matched_fid = 0u;
+				break;
+			}
+			continue;
+		}
+
+		if (gf_retryable_acquisition(res.result)) {
+			if (gf_verify_retry_cap(&retry_frames, &exit_reason)) {
+				code = 1u;
+				matched_fid = 0u;
+				break;
+			}
+			continue;
+		}
+
+		if (res.result == GF_ERR_NOT_MATCH) {
+			code = 1u;
+			matched_fid = 0u;
+			exit_reason = "not-match";
+			break;
+		}
+
+		if (res.result != GF_SUCCESS) {
+			code = 1u;
+			matched_fid = 0u;
+			exit_reason = "status-mismatch";
+			break;
+		}
+	}
+
+	if (!rc && worker_stopping)
+		rc = -ECANCELED;
+	if (!rc && code != 0u) {
+		if (touch_down || gf_irq_level(f) > 0)
+			f->need_finger_up = true;
+		else
+			f->need_finger_up = false;
+	}
+	if (!rc && (code == 1u || timeout_exit)) {
+		diag.ms = monotonic_ms();
+		diag.retry_frames = retry_frames;
+		diag.preprocess_retries = preprocess_retries;
+		diag.touch_down = touch_down ? 1 : 0;
+		diag.n_fids = f->n_fids;
+		gf_verify_diag(exit_reason ? exit_reason : "exit", &diag);
 	}
 
 	if (!rc && !helper_capturing)

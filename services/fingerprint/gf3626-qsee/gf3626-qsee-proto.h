@@ -18,14 +18,27 @@
 #define GF_HAT_SIZE		69u
 #define GF_MAX_FINGERS		5u
 
-/* TA status / result codes */
+/* TA status / result codes (numeric IDs match gf3626/gf3626-packets.h) */
 #define GF_SUCCESS		0u
 #define GF_TA_DEAD		1049u
 #define GF_TA_REFUSED		0xFFFFFFFFu
-#define GF_AUTH_RETRY		1064u
+#define GF_ERR_NOT_MATCH	1006u
 #define GF_ERR_PREPROCESS	1009u
+#define GF_ERR_ACQUIRED_PARTIAL	1011u
+#define GF_ERR_ACQUIRED_IMAGER_DIRTY 1012u
 #define GF_ERR_DUPLICATE	1013u
+#define GF_ERR_DUPLICATE_AREA	1045u
+#define GF_ERR_INVALID_FINGER_PRESS 1052u
 #define GF_ALREADY_DETECT	1062u
+#define GF_AUTH_RETRY		1064u
+#define GF_ERR_FINGER_NOT_LEAVE	1065u
+#define GF_ERR_TOO_FAST		1094u
+#define GF_ERR_ALGO_DIRTY_FINGER 1101u
+#define GF_ERR_PREPROCESS_RETRY	1102u
+#define GF_ERR_CRC_RETRY	1103u
+#define GF_ERR_ALGO_PALM_DETECT	1110u
+#define GF_ERR_TOO_SLOW		1117u
+#define GF_ERR_ALGO_FAKE	1119u
 
 /* Milan header entry types (+0x0c) */
 #define GF_ENTRY_INVOKE		1u
@@ -107,6 +120,32 @@ static inline uint64_t gf_get64(const uint8_t *p, size_t off)
 	uint64_t v;
 	memcpy(&v, p + off, sizeof(v));
 	return v;
+}
+
+/* Retryable TA acquisition/preprocess codes (gf_is_retryable_status in
+ * gf3626-packets.h). 1006 is GF_ERROR_NOT_MATCH and 1064 is per-frame
+ * MATCH_FAIL_AND_RETRY, so both are handled separately by the worker. */
+static inline bool gf_retryable_acquisition(uint32_t code)
+{
+	switch (code) {
+	case GF_ERR_PREPROCESS:
+	case GF_ERR_ACQUIRED_PARTIAL:
+	case GF_ERR_ACQUIRED_IMAGER_DIRTY:
+	case GF_ERR_DUPLICATE:
+	case GF_ERR_DUPLICATE_AREA:
+	case GF_ERR_INVALID_FINGER_PRESS:
+	case GF_ERR_FINGER_NOT_LEAVE:
+	case GF_ERR_TOO_FAST:
+	case GF_ERR_ALGO_DIRTY_FINGER:
+	case GF_ERR_PREPROCESS_RETRY:
+	case GF_ERR_CRC_RETRY:
+	case GF_ERR_ALGO_PALM_DETECT:
+	case GF_ERR_TOO_SLOW:
+	case GF_ERR_ALGO_FAKE:
+		return true;
+	default:
+		return false;
+	}
 }
 
 /* Strict command allowlist: rejects 1079 (template dump), 1080 (debug dump),
