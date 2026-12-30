@@ -51,6 +51,7 @@ static volatile sig_atomic_t worker_stopping;
 #define GF_FP_DEVICE			"/dev/tee_fp"
 #define GF_QSEECOM_DEVICE		"/dev/qseecom_app"
 #define GF_FIRMWARE_PRIMARY		"/run/stock-firmware/odm/vendor/firmware/goodixfp.mdt"
+#define GF_FIRMWARE_TAIL		"/run/phonewave-fingerprint/tail/firmware/goodixfp/goodixfp.mdt"
 #define GF_FIRMWARE_SUBPATH		"goodixfp/goodixfp.mdt"
 #define GF_MAX_APP			(8 * 1024 * 1024)
 #define GF_KEYMASTER_APP		"keymaster64"
@@ -537,6 +538,9 @@ static int gf_load(struct gf_ctx *f, const char *firmware)
 		return gf_load_from(f, firmware);
 
 	int rc = gf_load_from(f, GF_FIRMWARE_PRIMARY);
+	/* fprintd sets ProtectKernelModules=true and binds the tail here. */
+	if (rc == -ENOENT)
+		rc = gf_load_from(f, GF_FIRMWARE_TAIL);
 	if (rc == -ENOENT) {
 		struct utsname u;
 		char fallback[PATH_MAX];

@@ -151,6 +151,16 @@ static int chipone_request(void *buf, size_t size)
 	return gpfs_request("chipone", CHIPONE_DB_DIR, chipone_gp_serve, buf, size);
 }
 
+/* Only intercept stock fpdata paths when the GF3626 QSEE worker has created
+ * its state directory, so other secure-storage=qseecom phones keep serving
+ * those paths through secure_gpfs(). */
+static int gf3626_qsee_enabled(void)
+{
+	struct stat st;
+
+	return lstat(GF3626_QSEE_DB_DIR, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static int gf3626_qsee_request(void *buf, size_t size)
 {
 	return gpfs_request("gf3626-qsee", GF3626_QSEE_DB_DIR,
@@ -193,7 +203,7 @@ static void *listener_run(void *arg)
 			ret = secure_time(buf, l->size);
 		} else if (chipone_gp_request(buf)) {
 			ret = chipone_request(buf, l->size);
-		} else if (gf3626_qsee_gp_request(buf)) {
+		} else if (gf3626_qsee_enabled() && gf3626_qsee_gp_request(buf)) {
 			ret = gf3626_qsee_request(buf, l->size);
 		} else {
 			ret = secure_gpfs(&s->store, buf, l->size);
