@@ -52,8 +52,15 @@ Set `PERPETUA_BUILD`, `PHONEWAVE_KERNEL` and `PHONEWAVE_VAULT`; stock inputs are
 - **Display**: JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY.
 - **Audio**: `services/audio/ucm/ucm2/Qualcomm/sm7125/Realme-rmx2061/`
   referenced from `conf.d/sm7125/Realme-rmx2061.conf` and
-  `51-phone-audio.conf` (`S16LE`, `48000` Hz, headroom `1024`). Call audio
-  uses `VoiceMMode1` (`hw:${CardId},2`) exclusively via `callaudio`.
+  `51-phone-audio.conf` (`S16LE`, `48000` Hz, headroom `1024`). Uses 4 PCMs
+  (`MultiMedia1` TFA9874 speaker, `MultiMedia2` WCD9375 headphones/earpiece,
+  `MultiMedia3` bottom/top/headset mics, `VoiceMMode1` `hw:${CardId},3`
+  exclusively via `callaudio`).
+- **Charging & USB-C**: `pm6150_charger` (`qcom_pm8150b_charger`, 4.4 V /
+  3 A with `pm6150-thermal` throttling), `pm6150_typec` (USB-C PD sink/DRP
+  and OTG role-switch to `usb_1_dwc3`), `pm6150_vbus`, and `bq27421` fuel
+  gauge extended with `charge_behaviour` (bypass charging) and
+  `charge_control_{start,end}_threshold`.
 - **Camera**: all 6 sensors probed and tuned in `braun` (S5KGW1 64 MP main
   + BU64253 focus, S5K3M5 13 MP tele + focus, Hi-846 8 MP rear UW, IMX471
   16 MP front, GC8054 8 MP front UW, GC2375H 2 MP macro).

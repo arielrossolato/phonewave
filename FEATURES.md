@@ -821,8 +821,8 @@ last.
 
 | Feature | Status | Tested | Notes |
 | --- | --- | --- | --- |
-| Boot | works | 2026-12-29, devices-6-rmx2061, user | Non-A/B 64 MiB `boot` (header v2 gzip + init_boot ramdisk + `--dtb` `-@` loader DTB + compressed erofs tail); root on `userdata`; always `fastboot flash boot` + `fastboot reboot` (never `fastboot boot`/`continue`) |
-| Display | works | 2026-12-29, devices-6-rmx2061, user | JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY |
+| Boot | works | 2026-12-30, devices-8-rmx2061, user | Non-A/B 64 MiB `boot` (header v2 gzip + init_boot ramdisk + `--dtb` `-@` loader DTB + compressed erofs tail); root on `userdata`; always `fastboot flash boot` + `fastboot reboot` (never `fastboot boot`/`continue`) |
+| Display | works | 2026-12-30, devices-8-rmx2061, user | JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY (`dsi_phy_10nm` calculated C-PHY timings, ESD check `0x9c`) |
 | Brightness | works | 2026-12-29, devices-6-rmx2061, user | PM6150L WLED (2 strings) |
 | Wake from screen off | works | 2026-12-29, devices-6-rmx2061, user | Power key and fingerprint sensor |
 | GPU | works | 2026-12-29, devices-6-rmx2061, user | Adreno 618 Turnip Vulkan (`gles_frames=0`), `a615_zap.mbn` + `a618_gmu.bin`/`a630_sqe.fw` from stock partitions |
@@ -830,20 +830,20 @@ last.
 | Keys | works | 2026-12-29, devices-6-rmx2061, user | Power, volume up (PM6150 resin), volume down (gpio117) |
 | Haptics | works | 2026-12-29, devices-6-rmx2061, probe | PM6150 LDO (`pm8xxx_vib_ffmemless`, `hapticd`) |
 | Storage | works | 2026-12-29, devices-6-rmx2061, user | UFS; TrustZone PIN via `qseecom-gatekeeper-offsets` (`gatekeeper=qseecom-offsets`, `secure-storage=qseecom`) with authenticated RPMB commits; Android 11 `keymaster64` does not implement KeyMint (`keymint` omitted) |
-| USB device | works | 2026-12-29, devices-6-rmx2061, user | USB networking and SSH (`10.77.71.2`) |
-| USB host | untested | | |
+| USB device | works | 2026-12-30, devices-8-rmx2061, user | USB networking and SSH (`10.77.71.2`) via `pm6150_typec` OTG role-switch |
+| USB host | untested | | `pm6150_typec` + `pm6150_vbus` + `usb-role-switch` wired (`dr_mode = "otg"`); host peripheral untested |
 | Video out (USB-C) | none | | |
-| Charging | untested | | `pm6150_charger` is not yet wired in `qcom_smbx` |
-| Battery | works | 2026-12-29, devices-6-rmx2061, probe | TI BQ27421 fuel gauge (`4210 mAh` / `16293 mWh`) |
+| Charging | works | 2026-12-30, devices-8-rmx2061, probe | PM6150 SMB5 (`qcom_pm8150b_charger`) + `pm6150_typec` USB-C PD (`5 V / 1.5 A` negotiated, up to 9 V / 3 A PDO, `pm6150-thermal` throttling); `power_supply_register_extension` exposes `charge_behaviour` (`inhibit-charge` bypass verified at 0 mA battery / 334 mA USB) and `charge_control_{start,end}_threshold` on `bq27421-0` for UPower and Denial |
+| Battery | works | 2026-12-30, devices-8-rmx2061, probe | TI BQ27421 fuel gauge (`4210 mAh` / `16293 mWh`, live charging/UPower verified) |
 | Wi-Fi | works | 2026-12-29, devices-6-rmx2061, user | WCN3990 (`ath10k`), 5 GHz 80 MHz (`firmware-5.bin` + `board-2.bin` in tail) |
 | Bluetooth | works | 2026-12-29, devices-6-rmx2061, probe | WCN3990 (`hci0` powered, `qca` firmware from stock `bluetooth` partition) |
-| Speakers | works | 2026-12-29, devices-6-rmx2061, user | Mono TFA9874 on `TERT_MI2S_RX` via `Realme-rmx2061` UCM2 (S16LE, 48 kHz, headroom 1024); earpiece on `RX_CODEC_DMA_RX_0` also verified (probe) |
-| Microphones | works | 2026-12-29, devices-6-rmx2061, probe | WCD9375 AMIC1 (`ADC0`) and AMIC3 (`ADC2`/`INP3`) via `TX_CODEC_DMA_TX_3` (`hw:0,1` stereo capture verified) |
-| Headphone jack | untested | | 3.5 mm jack via WCD9375 (`Headphone Jack` input registered, UCM2 routes wired, analog playback/mic untested) |
+| Speakers | works | 2026-12-30, devices-8-rmx2061, probe | Mono TFA9874 on `TERT_MI2S_RX` (`MultiMedia1`, `hw:0,0`) and WCD9375 earpiece on `RX_CODEC_DMA_RX_0` (`MultiMedia2`, `hw:0,1`) via 4-PCM `Realme-rmx2061` UCM2 (`S16LE`, 48 kHz, headroom 1024); both verified acoustically through PipeWire (including post-`s2idle` resume with `qcom,no-clock-stop`) |
+| Microphones | works | 2026-12-30, devices-8-rmx2061, probe | WCD9375 bottom/primary `AMIC1` (`ADC0`, `Mic1`, 1733x 1 kHz SNR) and top/secondary `AMIC3` (`ADC2`/`INP3` via `TX SWR_ADC2`, `Mic2`, 2510x 1 kHz SNR) on `TX_CODEC_DMA_TX_3` (`MultiMedia3`, `hw:0,2`), both verified through PipeWire |
+| Headphone jack | untested | | 3.5 mm jack via WCD9375 (`Headphone Jack` / `Mic Jack` registered, UCM2 `Headphones`/`Headset` routes wired on `hw:0,1`/`hw:0,2`, analog plug-in untested) |
 | Mobile data | untested | | `dmail` ready (`qmap = "v4"`, `rx = 1`, `tx = 9`); `rmtfs` serves `oppostanvbk`/`oppodycnvbk` read-only and synthesizes `/oppo/oem_partion` (159,648 B); live SIM not tested |
 | SMS | untested | | `dmail` |
 | Calls | untested | | `dmail` |
-| Call audio | untested | 2026-12-29, devices-6-rmx2061, probe | `VoiceCall.conf` verb activates cleanly (`Earpiece`/`Speaker` switching verified via `alsaucm`; live call untested) |
+| Call audio | partial | 2026-12-30, devices-8-rmx2061, probe | `VoiceCall.conf` (`VoiceMMode1` `hw:0,3` `CallPCM`, `Earpiece`/`Speaker`/`Headphones` profiles) verified through PipeWire (`Earpiece` 517x SNR on adjacent top mic, `Speaker` 1382x SNR on top mic, zero SoundWire/AFE errors); live cellular call untested |
 | VoLTE | untested | | `dmail` IMS identity set to Android 11 `RMX2061` / `RKQ1.201112.002` |
 | GNSS | untested | | |
 | NFC | untested | | |
