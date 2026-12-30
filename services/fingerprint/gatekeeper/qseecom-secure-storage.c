@@ -2,8 +2,9 @@
 /* QSEECOM secure-storage listener service (RPMB 0x2000, GPFS 0x7000 and the
  * clock 0x0b keymaster64 dates new keys with) over /dev/qseecom_app. Reuses
  * goodix/secure-storage.c for protected-file handling, RPMB frame validation
- * (key programming is always refused) and the time. The Chipone fingerprint
- * app's database goes through 0x7000 too (chipone-gpfs.h).
+ * (key programming is always refused) and the time. The Chipone and Goodix
+ * GF3626 QSEE fingerprint apps' databases go through 0x7000 too
+ * (chipone-gpfs.h, gf3626-qsee-gpfs.h).
  *
  * --rpmb-only serves RPMB and the clock alone, for a phone whose GPFS listener
  * belongs to another driver (barbet's fingerprint application): it then opens
@@ -121,12 +122,15 @@ static int rpmb_io(void *opaque, unsigned opcode, void *data, uint32_t n)
 	return -EIO;
 }
 
+typedef int (*gp_serve_fn)(int dir, void *buf, size_t size, uint32_t *moved);
+
 /* The worker makes the folder, maybe after this service started. */
-static int chipone_request(void *buf, size_t size)
+static int gpfs_request(const char *name, const char *path, gp_serve_fn serve,
+			void *buf, size_t size)
 {
 	uint32_t cmd, moved;
 	struct stat st;
-	int dir = open(CHIPONE_DB_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	int dir = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
 
 	memcpy(&cmd, buf, sizeof(cmd));
 	if (dir >= 0 && (fstat(dir, &st) || st.st_uid || (st.st_mode & 077))) {
@@ -134,30 +138,23 @@ static int chipone_request(void *buf, size_t size)
 		dir = -1;
 		errno = EACCES;
 	}
-	int error = chipone_gp_serve(dir, buf, size, &moved);
-	fprintf(stderr, "chipone database command=%u status=%d bytes=%u\n", cmd, error, moved);
+	int error = serve(dir, buf, size, &moved);
+	fprintf(stderr, "%s database command=%u status=%d bytes=%u\n",
+		name, cmd, error, moved);
 	if (dir >= 0)
 		close(dir);
 	return 0;
 }
 
+static int chipone_request(void *buf, size_t size)
+{
+	return gpfs_request("chipone", CHIPONE_DB_DIR, chipone_gp_serve, buf, size);
+}
+
 static int gf3626_qsee_request(void *buf, size_t size)
 {
-	uint32_t cmd, moved;
-	struct stat st;
-	int dir = open(GF3626_QSEE_DB_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-
-	memcpy(&cmd, buf, sizeof(cmd));
-	if (dir >= 0 && (fstat(dir, &st) || st.st_uid || (st.st_mode & 077))) {
-		close(dir);
-		dir = -1;
-		errno = EACCES;
-	}
-	int error = gf3626_qsee_gp_serve(dir, buf, size, &moved);
-	fprintf(stderr, "gf3626-qsee database command=%u status=%d bytes=%u\n", cmd, error, moved);
-	if (dir >= 0)
-		close(dir);
-	return 0;
+	return gpfs_request("gf3626-qsee", GF3626_QSEE_DB_DIR,
+			    gf3626_qsee_gp_serve, buf, size);
 }
 
 static void *listener_run(void *arg)

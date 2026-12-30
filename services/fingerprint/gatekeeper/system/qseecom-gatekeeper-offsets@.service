@@ -1,8 +1,8 @@
 [Unit]
 Description=One QSEECOM Gatekeeper PIN request (offsets layout)
-# Whichever QSEECOM secure-storage variant phone.conf enables (full or
-# RPMB-only), and Keymaster's auth-token setup where present, start first.
-After=qseecom-secure-storage.service qseecom-secure-storage-rpmb.service qcom-qseecom-keymint-setup.service
+Requires=qseecom-secure-storage-rpmb.service
+# Where the phone has it, Keymaster agrees the auth tokens' key first.
+After=qseecom-secure-storage-rpmb.service qcom-qseecom-keymint-setup.service
 
 [Service]
 Type=exec

@@ -35,11 +35,17 @@ OUT=$P/releases/devices-$N-rmx2061
 # Android header-v2 gzip template from the phone's stock boot.img.
 if [ -e "$V/boot.img" ]; then
 	TEMPLATE=$V/boot.img
+	TEMPLATE_DIR=$V
 elif [ -e "$V/stock/boot.img" ]; then
 	TEMPLATE=$V/stock/boot.img
+	TEMPLATE_DIR=$V/stock
 else
 	echo "missing template boot.img at $V/boot.img or $V/stock/boot.img" >&2
 	exit 1
+fi
+# Verify the stock template against the vault's checksums when present.
+if [ -f "$TEMPLATE_DIR/SHA256SUMS" ]; then
+	(cd "$TEMPLATE_DIR" && sha256sum -c --quiet SHA256SUMS)
 fi
 
 # Vault images are never rewritten: a name is used once.
@@ -154,7 +160,8 @@ cmp -s "kernel-Image-$N" "$OUT/artifacts/Image" ||
 # and applies any dtbo overlay referencing <&soc>; fdt-handoff then switches
 # to the built-in sm7125-realme-rmx2061.dtb and prepends its /chosen/bootargs.
 LOADER_DTB=$OUT/artifacts/rmx2061-loader.dtb
-[ -e "$LOADER_DTB" ] || LOADER_DTB=$OUT/artifacts/rmx2061.dtb
+[ -e "$LOADER_DTB" ] ||
+	{ echo "missing $LOADER_DTB" >&2; exit 1; }
 "$K/devices/boot/android-v2" "$TEMPLATE" "kernel-Image-$N" \
 	"$T/init_boot/ramdisk" "$T/boot.img" \
 	--dtb "$LOADER_DTB" \
