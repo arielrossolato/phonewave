@@ -44,10 +44,13 @@ and leaves OnePlus devices (`oem_stanvbk`/`oplusstanvbk` and
   `oppodycnvbk`, and `/oppo/oem_partion` opens `oppodycnvbk` from a read-only
   RAM shadow regardless of `-r` (partition backing is never opened `O_RDWR`).
 - Read iovec requests for `/oppo/oem_partion` synthesize the expected
-  response buffer (`0x5a` 16-byte header, `oppodycnvbk@0x200` `0x13200` bytes,
-  `oppostanvbk@0x200` `0x13C00` bytes, 400-byte trailer with total body length
-  at `+0` and the first 4 raw bytes of `/sys/devices/soc0/serial_number` at
-  `+0x188`). Neither the serial nor derived values are logged.
+  response buffer (`0x5a` 16-byte header, `oppodycnvbk` unit, `oppostanvbk`
+  unit, 400-byte trailer with total body length at `+0` and the first 4 raw
+  bytes of `/sys/devices/soc0/serial_number` at `+0x188`). The unit offset
+  (`+0x10`) and length (`+0x24`, cross-checked against the unit header's
+  `OPPO_DYC_NVBK`/`OPPO_STA_NVBK` magic and length at `+0x28`) are parsed from
+  each partition header rather than hardcoded. Neither the serial nor derived
+  values are logged.
 
 Neither unit starts at boot. dmail's `modem-setup` starts both when the
 device tree gives the modem rmtfs memory (`/dev/qcom_rmtfs_mem1`), then
