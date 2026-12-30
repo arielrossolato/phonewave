@@ -1,6 +1,7 @@
 # Realme 6 Pro rear telephoto camera (Samsung S5K3M5, 13 MP, BU64253 lens).
 # Colour matrix from Project Luma reatoll-camera tuning (ct 6500, Rec.709 luminance preserved).
 role = "telephoto"
+zoom = 2.0
 rotation = 90
 
 [[ccm]]

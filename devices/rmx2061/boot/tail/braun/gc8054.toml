@@ -1,6 +1,7 @@
 # Realme 6 Pro front ultrawide camera (GalaxyCore GC8054, 8 MP).
 # Colour matrix from Project Luma reatoll-camera tuning (ct 6500, Rec.709 luminance preserved).
 role = "ultrawide"
+zoom = 0.6
 rotation = 90
 
 [[ccm]]
