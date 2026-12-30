@@ -1,6 +1,6 @@
 --- a/rmtfs.c
 +++ b/rmtfs.c
-@@ -146,6 +146,208 @@
+@@ -146,6 +146,140 @@
  			strerror(-ret));
  }
  
@@ -22,34 +22,6 @@
 +static void *oem_syn_buf;
 +static size_t oem_syn_len;
 +
-+static unsigned char *oem_syn_readfile(const char *path, size_t *out)
-+{
-+	FILE *f;
-+	long sz;
-+	unsigned char *buf;
-+
-+	f = fopen(path, "rb");
-+	if (!f) {
-+		fprintf(stderr, "[OEMSYN] cannot open container input: %s\n", strerror(errno));
-+		return NULL;
-+	}
-+	if (fseek(f, 0, SEEK_END) < 0 || (sz = ftell(f)) < 0 || fseek(f, 0, SEEK_SET) < 0) {
-+		fprintf(stderr, "[OEMSYN] seek failed on container input\n");
-+		fclose(f);
-+		return NULL;
-+	}
-+	buf = malloc(sz);
-+	if (!buf || fread(buf, 1, sz, f) != (size_t)sz) {
-+		fprintf(stderr, "[OEMSYN] short read on container input\n");
-+		free(buf);
-+		fclose(f);
-+		return NULL;
-+	}
-+	fclose(f);
-+	*out = sz;
-+	return buf;
-+}
-+
 +static unsigned char *oem_syn_readpart(const char *partlabel, size_t len)
 +{
 +	char path[PATH_MAX];
@@ -63,83 +35,48 @@
 +	snprintf(path, sizeof(path), "/dev/disk/by-partlabel/%s", partlabel);
 +	fd = open(path, O_RDONLY);
 +	if (fd < 0) {
-+		fprintf(stderr, "[OEMSYN] cannot open %s: %s\n", path, strerror(errno));
 +		free(buf);
 +		return NULL;
 +	}
 +	n = pread(fd, buf, len, OEM_SYN_PART_OFF);
 +	close(fd);
 +	if (n != (ssize_t)len) {
-+		fprintf(stderr, "[OEMSYN] short read on %s (%zd/%zu)\n", path, n, len);
 +		free(buf);
 +		return NULL;
 +	}
 +	return buf;
 +}
 +
-+static unsigned long oem_syn_dev4(const char **source)
++static unsigned long oem_syn_dev4(void)
 +{
-+	const char *env = getenv("RMTFS_OEM_DEV4");
 +	unsigned int v = 0;
 +	int fd;
 +
-+	if (env && *env) {
-+		*source = "env";
-+		return strtoul(env, NULL, 0);
-+	}
 +	fd = open(OEM_SYN_SERIAL_PATH, O_RDONLY);
-+	if (fd < 0) {
-+		fprintf(stderr, "[OEMSYN] cannot open %s: %s\n",
-+			OEM_SYN_SERIAL_PATH, strerror(errno));
-+		*source = "none";
++	if (fd < 0)
 +		return 0;
-+	}
-+	if (read(fd, &v, 4) != 4) {
-+		fprintf(stderr, "[OEMSYN] short read on %s\n", OEM_SYN_SERIAL_PATH);
-+		close(fd);
-+		*source = "none";
-+		return 0;
-+	}
++	if (read(fd, &v, 4) != 4)
++		v = 0;
 +	close(fd);
-+	*source = "serial_number";
 +	return v;
 +}
 +
 +static int oem_syn_build(void)
 +{
-+	const char *dyc_path = getenv("RMTFS_OEM_DYC");
-+	const char *sta_path = getenv("RMTFS_OEM_STA");
-+	const char *dev4_source;
 +	unsigned char *dyc, *sta, *p, *trailer;
-+	size_t dyc_len, sta_len, total;
++	size_t dyc_len = OEM_SYN_DYC_LEN;
++	size_t sta_len = OEM_SYN_STA_LEN;
++	size_t total;
 +	unsigned int trailer_total;
 +	unsigned long dev4;
 +
-+	dev4 = oem_syn_dev4(&dev4_source);
++	dev4 = oem_syn_dev4();
 +
-+	if (dyc_path) {
-+		dyc = oem_syn_readfile(dyc_path, &dyc_len);
-+		fprintf(stderr, "[OEMSYN] dyc source: env\n");
-+	} else if ((dyc = oem_syn_readpart("oppodycnvbk", OEM_SYN_DYC_LEN))) {
-+		dyc_len = OEM_SYN_DYC_LEN;
-+		fprintf(stderr, "[OEMSYN] dyc source: partition oppodycnvbk@0x200\n");
-+	} else {
-+		dyc = oem_syn_readfile("/var/lib/rmtfs/oem_dyc_unit.bin", &dyc_len);
-+		fprintf(stderr, "[OEMSYN] dyc source: fallback /var/lib/rmtfs/oem_dyc_unit.bin\n");
-+	}
++	dyc = oem_syn_readpart("oppodycnvbk", OEM_SYN_DYC_LEN);
 +	if (!dyc)
 +		return -1;
 +
-+	if (sta_path) {
-+		sta = oem_syn_readfile(sta_path, &sta_len);
-+		fprintf(stderr, "[OEMSYN] sta source: env\n");
-+	} else if ((sta = oem_syn_readpart("oppostanvbk", OEM_SYN_STA_LEN))) {
-+		sta_len = OEM_SYN_STA_LEN;
-+		fprintf(stderr, "[OEMSYN] sta source: partition oppostanvbk@0x200\n");
-+	} else {
-+		sta = oem_syn_readfile("/var/lib/rmtfs/oem_sta_unit.bin", &sta_len);
-+		fprintf(stderr, "[OEMSYN] sta source: fallback /var/lib/rmtfs/oem_sta_unit.bin\n");
-+	}
++	sta = oem_syn_readpart("oppostanvbk", OEM_SYN_STA_LEN);
 +	if (!sta) {
 +		free(dyc);
 +		return -1;
@@ -147,7 +84,6 @@
 +
 +	total = 16 + dyc_len + sta_len + OEM_SYN_TRAILER_LEN;
 +	if (total > 1024 * 1024) {
-+		fprintf(stderr, "[OEMSYN] synthesized image too large (%zu)\n", total);
 +		free(dyc);
 +		free(sta);
 +		return -1;
@@ -186,8 +122,6 @@
 +	free(sta);
 +	oem_syn_buf = p;
 +	oem_syn_len = total;
-+	fprintf(stderr, "[OEMSYN] built image: dyc=%zu sta=%zu total=%zu source=%s\n",
-+		dyc_len, sta_len, total, dev4_source);
 +	return 0;
 +}
 +
@@ -201,15 +135,13 @@
 +
 +	addr = rmtfs_mem_address(rmem);
 +	n = rmtfs_mem_write(rmem, addr, oem_syn_buf, oem_syn_len);
-+	fprintf(stderr, "[OEMSYN] iovec: wrote %zd/%zu bytes at phys 0x%llx\n",
-+		n, oem_syn_len, (unsigned long long)addr);
 +	return n == (ssize_t)oem_syn_len ? 0 : -1;
 +}
 +
  static void rmtfs_iovec(int sock, struct qrtr_packet *pkt)
  {
  	struct rmtfs_iovec_entry *entries;
-@@ -188,6 +390,12 @@
+@@ -188,6 +322,12 @@
  		goto respond;
  	}
  
@@ -289,21 +221,16 @@
  		n = pread(rmtfd->fd, buf, nbyte, offset);
  	} else {
  		n = MIN((ssize_t)nbyte, (ssize_t)rmtfd->shadow_len - offset);
-@@ -261,7 +272,12 @@
+@@ -261,7 +272,7 @@
  	size_t new_len = offset + nbyte;
  	void *new_buf;
  
 -	if (!storage_read_only)
-+	if (rmtfd->partition && rmtfd->partition->shadow && rmtfd->fd < 0)
-+		fprintf(stderr, "[shadow] write %s (actual %s) @0x%llx len %zu -> DISCARDED (shadow)\n",
-+			rmtfd->partition->path, rmtfd->partition->actual,
-+			(unsigned long long)offset, nbyte);
-+
 +	if (rmtfd->fd >= 0)
  		return pwrite(rmtfd->fd, buf, nbyte, offset);
  
  	if (new_len >= STORAGE_MAX_SIZE) {
-@@ -288,7 +304,7 @@
+@@ -288,7 +299,7 @@
  
  int storage_sync(struct rmtfd *rmtfd)
  {
@@ -312,7 +239,7 @@
  		return 0;
  	
  	return fdatasync(rmtfd->fd);
-@@ -443,3 +459,13 @@
+@@ -443,3 +454,13 @@
  
  	return 0;
  }

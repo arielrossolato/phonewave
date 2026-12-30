@@ -21,8 +21,9 @@ copies what the ADSP's sensor drivers read into DIR:
                           phone has one
     sensors/persist       persist's whole sensors/registry/ tree (including
                           registry/, factory_data/, file1, file2,
-                          sns_reg_version, etc.) when parent-level files are
-                          present and no registry is generated
+                          sns_reg_version, etc.) when entries other than
+                          registry/ and factory_data/ are present and no
+                          registry is generated
     socinfo               soc_id and revision from /sys/devices/soc0,
                           overlaid with the tail's hexagonrpcd/socinfo/
     odm/sensors/config    odm's etc/sensors/config, where the phone has one
@@ -217,8 +218,8 @@ def stage(out, slot, note=""):
             request = registry_request()
             if (request is None
                     and os.path.isdir(os.path.join(persist_reg, "registry"))
-                    and any(os.path.exists(os.path.join(persist_reg, name))
-                            for name in ("file1", "file2", "sns_reg_version"))):
+                    and any(entry not in ("registry", "factory_data")
+                            for entry in os.listdir(persist_reg))):
                 # Oplus/Realme and similar stacks keep property files,
                 # sns_reg_version, and temp files beside registry/. Stage the
                 # parent tree at sensors/persist so hexagonrpcd maps it as
