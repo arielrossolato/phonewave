@@ -822,7 +822,7 @@ last.
 | Feature | Status | Tested | Notes |
 | --- | --- | --- | --- |
 | Boot | works | 2026-12-30, devices-8-rmx2061, user | Non-A/B 64 MiB `boot` (header v2 gzip + init_boot ramdisk + `--dtb` `-@` loader DTB + compressed erofs tail); root on `userdata`; always `fastboot flash boot` + `fastboot reboot` (never `fastboot boot`/`continue`) |
-| Display | works | 2026-12-30, devices-8-rmx2061, user | JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY (`dsi_phy_10nm` calculated C-PHY timings, ESD check `0x9c`) |
+| Display | works | 2026-12-30, devices-8-rmx2061, user | JDI NT36672C 1080x2400 at 90 Hz over DSI C-PHY (`dsi_phy_10nm` calculated C-PHY timings, ESD check `0x9c`); `front-camera.json` (162, 71.5, radius 97) and `screen-corners.json` (radius 56) verified live |
 | Brightness | works | 2026-12-29, devices-6-rmx2061, user | PM6150L WLED (2 strings) |
 | Wake from screen off | works | 2026-12-29, devices-6-rmx2061, user | Power key and fingerprint sensor |
 | GPU | works | 2026-12-29, devices-6-rmx2061, user | Adreno 618 Turnip Vulkan (`gles_frames=0`), `a615_zap.mbn` + `a618_gmu.bin`/`a630_sqe.fw` from stock partitions |
