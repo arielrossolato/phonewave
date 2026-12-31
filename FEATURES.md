@@ -828,7 +828,7 @@ last.
 | GPU | works | 2026-12-29, devices-6-rmx2061, user | Adreno 618 Turnip Vulkan (`gles_frames=0`), `a615_zap.mbn` + `a618_gmu.bin`/`a630_sqe.fw` from stock partitions |
 | Touch | works | 2026-12-29, devices-6-rmx2061, user | Novatek NT36672C in-cell SPI (`novatek,nt36xxx-spi`), stripped `novatek_nt36672c_jdi_fw.bin` in tail |
 | Keys | works | 2026-12-29, devices-6-rmx2061, user | Power, volume up (PM6150 resin), volume down (gpio117) |
-| Haptics | works | 2026-12-29, devices-6-rmx2061, probe | PM6150 LDO (`pm8xxx_vib_ffmemless`, `hapticd`) |
+| Haptics | works | 2026-12-31, devices-11-rmx2061, probe | PM6150 LDO ERM (`pm8xxx_vib_ffmemless`, `hapticd`, `min_duration_ms = 35`); fixed `pm8xxx-vibrator` `pmi632` high-byte shift, mask clear, and `3544 mV` clamp; verified live via `hapticd` (`35 ms`–`400 ms` at `0.8`–`1.0` intensity) and Droidloom vibrator HAL |
 | Storage | works | 2026-12-29, devices-6-rmx2061, user | UFS; TrustZone PIN via `qseecom-gatekeeper-offsets` (`gatekeeper=qseecom-offsets`, `secure-storage=qseecom`) with authenticated RPMB commits; Android 11 `keymaster64` does not implement KeyMint (`keymint` omitted) |
 | USB device | works | 2026-12-30, devices-8-rmx2061, user | USB networking and SSH (`10.77.71.2`) via `pm6150_typec` OTG role-switch |
 | USB host | untested | | `pm6150_typec` + `pm6150_vbus` + `usb-role-switch` wired (`dr_mode = "otg"`); host peripheral untested |
@@ -837,13 +837,13 @@ last.
 | Battery | works | 2026-12-30, devices-8-rmx2061, probe | TI BQ27421 fuel gauge (`4210 mAh` / `16293 mWh`, live charging/UPower verified) |
 | Wi-Fi | works | 2026-12-29, devices-6-rmx2061, user | WCN3990 (`ath10k`), 5 GHz 80 MHz (`firmware-5.bin` + `board-2.bin` in tail) |
 | Bluetooth | works | 2026-12-29, devices-6-rmx2061, probe | WCN3990 (`hci0` powered, `qca` firmware from stock `bluetooth` partition) |
-| Speakers | works | 2026-12-30, devices-8-rmx2061, probe | Mono TFA9874 on `TERT_MI2S_RX` (`MultiMedia1`, `hw:0,0`) and WCD9375 earpiece on `RX_CODEC_DMA_RX_0` (`MultiMedia2`, `hw:0,1`) via 4-PCM `Realme-rmx2061` UCM2 (`S16LE`, 48 kHz, headroom 1024); both verified acoustically through PipeWire (including post-`s2idle` resume with `qcom,no-clock-stop`) |
+| Speakers | works | 2026-12-31, devices-11-rmx2061, probe | Mono TFA9874 on `TERT_MI2S_RX` (`MultiMedia1`, `hw:0,0`) and WCD9375 earpiece on `RX_CODEC_DMA_RX_0` (`MultiMedia2`, `hw:0,1`) via 4-PCM `Realme-rmx2061` UCM2 (`S16LE`, 48 kHz, headroom 1024); `Earpiece` also exposed in `HiFi` at priority 50 (conflicting with `Headphones`) for out-of-call testing; both verified acoustically through PipeWire (including post-`s2idle` resume with `qcom,no-clock-stop`) |
 | Microphones | works | 2026-12-30, devices-8-rmx2061, probe | WCD9375 bottom/primary `AMIC1` (`ADC0`, `Mic1`, 1733x 1 kHz SNR) and top/secondary `AMIC3` (`ADC2`/`INP3` via `TX SWR_ADC2`, `Mic2`, 2510x 1 kHz SNR) on `TX_CODEC_DMA_TX_3` (`MultiMedia3`, `hw:0,2`), both verified through PipeWire |
 | Headphone jack | untested | | 3.5 mm jack via WCD9375 (`Headphone Jack` / `Mic Jack` registered, UCM2 `Headphones`/`Headset` routes wired on `hw:0,1`/`hw:0,2`, analog plug-in untested) |
 | Mobile data | untested | | `dmail` ready (`qmap = "v4"`, `rx = 1`, `tx = 9`); `rmtfs` serves `oppostanvbk`/`oppodycnvbk` read-only and synthesizes `/oppo/oem_partion` (159,648 B); live SIM not tested |
 | SMS | untested | | `dmail` |
 | Calls | untested | | `dmail` |
-| Call audio | partial | 2026-12-30, devices-8-rmx2061, probe | `VoiceCall.conf` (`VoiceMMode1` `hw:0,3` `CallPCM`, `Earpiece`/`Speaker`/`Headphones` profiles) verified through PipeWire (`Earpiece` 517x SNR on adjacent top mic, `Speaker` 1382x SNR on top mic, zero SoundWire/AFE errors); live cellular call untested |
+| Call audio | partial | 2026-12-31, devices-11-rmx2061, probe | `VoiceCall.conf` (`VoiceMMode1` `hw:0,3` `CallPCM`, `Earpiece`/`Speaker`/`Headphones` profiles): fixed `Speaker → Earpiece` mid-call DMA stall (`VoiceMMode1` mixer sequencing) and mono `HPHL`/`HPHR` SoundWire matching; verified initial `Earpiece` and repeated `Speaker ↔ Earpiece` toggles with `VoiceMMode1` held open (353x–1916x 1 kHz SNR, zero SoundWire bus clashes) |
 | VoLTE | untested | | `dmail` IMS identity set to Android 11 `RMX2061` / `RKQ1.201112.002` |
 | GNSS | untested | | |
 | NFC | untested | | |
@@ -857,4 +857,4 @@ last.
 | Cooling | untested | | |
 | Denial | works | 2026-12-29, devices-6-rmx2061, user | Denial 0.7.12 running on Turnip Adreno 618 Vulkan |
 | Native apps | works | 2026-12-29, devices-6-rmx2061, user | Settings, Camera, Sensors verified |
-| Android apps | untested | | |
+| Android apps | partial | 2026-12-31, devices-11-rmx2061, user | Droidloom 0.1.0-75 (`droidloom-doctor` READY, 0 blockers) runs apps (F-Droid installs work); Android 11 `keymaster64` is Keymaster 4.0 (no OneKeyMint/RKP), so Droidloom uses `keymint-service.nonsecure` and Play Store requires registering `droidloomctl google-id` at `google.com/android/uncertified` |
