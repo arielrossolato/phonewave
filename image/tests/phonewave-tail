@@ -61,6 +61,7 @@ panel = [place["panel_width"], place["panel_height"]]
 assert 0 < place["center_x"] < panel[0] and 0 < place["center_y"] < panel[1], place
 assert place.get("under_display", True) is True, place
 assert 0 < place.get("radius", 1) < panel[0] / 2, place
+assert 0 < place.get("radius_y", 1) < panel[1] / 2, place
 device = f"{tail}/../../device.toml"
 if os.path.exists(device):
     resolution = tomllib.load(open(device, "rb"))["display"]["resolution"]
@@ -91,7 +92,7 @@ assert type(bar["height"]) is int and 0 < bar["height"] <= bar["panel_width"] //
 camera = f"{tail}/denial/front-camera.json"
 if os.path.exists(camera):
     place = json.load(open(camera))
-    assert bar["height"] >= place["center_y"] + place.get("radius", 0), (bar, place)
+    assert bar["height"] >= place["center_y"] + place.get("radius_y", place.get("radius", 0)), (bar, place)
 device = f"{tail}/../../device.toml"
 if os.path.exists(device):
     resolution = tomllib.load(open(device, "rb"))["display"]["resolution"]

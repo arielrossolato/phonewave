@@ -419,10 +419,11 @@ its setup instead of the lock screen. No "configured" flag.
   upright phone, and `"under_display": true` where the camera is behind the
   pixels. Denial's island sits around it, and the clock is level with it. A
   camera in a corner needs its `"radius"` as well, so the clock starts after
-  it. Take the numbers from the phone (the island's Position in Settings, which
-  without the file counts from the line of the clock, 25 px times the scale) or
-  from Android's `config_mainBuiltInDisplayCutout`. A camera in the frame needs
-  no file.
+  it, and a non-round cutout such as a dual-camera pill adds `"radius_y"` for
+  its vertical half-height. Take the numbers from the phone (the island's
+  Position in Settings, which without the file counts from the line of the
+  clock, 25 px times the scale) or from Android's
+  `config_mainBuiltInDisplayCutout`. A camera in the frame needs no file.
 - Round corners: a phone says how round its screen's top corners are in its
   tail, `denial/screen-corners.json`, copied to `/etc/denial` at boot too: the
   panel's width and the radius, in pixels. The clock and the battery stay clear
