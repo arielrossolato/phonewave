@@ -14,7 +14,8 @@ from. Apps get previews and photos; the Camera app is one.
   `exposure`, `analogue_gain`, `horizontal_blanking`, `pixel_rate`,
   `camera_orientation` and `camera_sensor_rotation`. A focus motor is a
   lens entity on an ancillary link from its sensor, with
-  `focus_absolute`.
+  `focus_absolute`. Without a separate lens entity, the sensor itself may
+  provide a writable `focus_absolute` control with unit steps.
 - The `braun` user, which the package makes, in the `video` group.
 
 ## Cameras and their files
@@ -53,7 +54,7 @@ max_gain = 16
 sensors describe it. A calibration file:
 
 ```toml
-role = "main"            # main, ultrawide, telephoto or auxiliary
+role = "main"            # main, ultrawide, telephoto, auxiliary or macro
 zoom = 1.0               # the main camera's zoom that shows what this one does
 rotation = 270           # optional, as camera_sensor_rotation states it
 
@@ -226,5 +227,6 @@ and focus settle.
 |---|---|
 | `barbet` (Pixel 5a) | IMX363 main and IMX481 ultrawide, both calibrated from the stock tuning (white balance and colour matrices from Google's AWB tuning, lens shading from the Chromatix tuning); fixed focus (the LC898129 focus and OIS controller has no driver) |
 | `aston` (OnePlus 12R) | IMX890 main with DW9719 focus, S5K3P9 front, both calibrated from the stock tuning; IMX355 ultrawide, untuned |
+| `rtwo` (Motorola Edge 40 Pro) | OV50A40 main with AK7377 focus, S5KJN1 ultrawide with AK7375 focus, IMX663 telephoto with LC898219XI focus, OV60A40 front, all calibrated from the stock tuning |
 | `nx809j` (RedMagic 11 Pro) | OV50E40 main with DW9785 focus, OV50D40 ultrawide, OV02F10 auxiliary, OV16A1Q front; untuned |
 | `liuqin` (Xiaomi Pad 6 Pro) | S5KJN1 main with GT9764 focus, IMX596 front, both calibrated from the stock tuning |

@@ -14,13 +14,16 @@ its own.
 | `sm7125/Realme-rmx2061` | Realme 6 Pro |
 | `gs101/Pixel 6` | Google Pixel 6 |
 | `sm8550/astonsnd` | OnePlus 12R |
+| `sm8550/Motorola-Edge40Pro` | Motorola Edge 40 Pro |
 | `sm8450/Nothing-Phone-2` | Nothing Phone (2) |
 | `sm8450/Xiaomi-Pad-6-Pro` | Xiaomi Pad 6 Pro |
+| `sm8250/OnePlus8` | OnePlus 8 |
 | `sm8250/Xiaomi 11T Pro` | Xiaomi 11T Pro |
 | `kaanapali/Nubia-NX809J` | RedMagic 11 Pro |
 | `kaanapali/OnePlus-15` | OnePlus 15 |
 | `kaanapali/OnePlus-Pad4` | OnePlus Pad 4 |
 | `kaanapali/Xiaomi-17` | Xiaomi 17 |
+| `sm8750/OnePlus-13` | OnePlus 13 |
 | `sm8750/OnePlus-Pad3` | OnePlus Pad 3 |
 | `mt6877_mt6359/oneplus-ivan` | OnePlus Nord CE 2 5G |
 | `mt6897_mt6368/tb373fu-audio` | Lenovo Idea Tab Pro |
